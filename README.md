@@ -36,7 +36,7 @@ The Victorious Flash desktop app runs on Linux only. Windows and macOS are not p
 
 There is no published release yet. Until there is one, get a build in one of two ways:
 
-- **From CI**: open the latest successful run of the [Build Linux bundles](.github/workflows/build.yml) workflow on the repository's Actions tab and download the `victorious-flash-linux` artifact. It contains an AppImage and a `.deb`.
+- **From CI**: open the latest successful run of the [Build Linux bundles](.github/workflows/build.yml) workflow on the repository's Actions tab and download the `victorious-flash-linux` artifact. It contains an AppImage, a `.deb`, and `SHA256SUMS`. From the extracted artifact directory, run `sha256sum --check SHA256SUMS` before installing. If the download expired, manually run **Build Linux bundles** again; a successful manual run must upload the artifact, which is kept for seven days.
 - **From source**: follow [Build from source](#build-from-source).
 
 Then install one of the bundles:
