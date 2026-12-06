@@ -23,16 +23,31 @@ jobs:
         run: cargo build --release -p victorious-flash-helper -p victorious-flash-bridge
       - name: Build AppImage + .deb
         run: npx tauri build --bundles appimage,deb
-      - uses: actions/upload-artifact@v4
-        # Bundles are built and tested above; a storage-quota failure here
-        # shouldn't fail the build.
-        continue-on-error: true
+      - name: Verify bundle files and generate checksums
+        working-directory: target/release/bundle
+        run: |
+          shopt -s nullglob
+          appimages=(appimage/*.AppImage)
+          debs=(deb/*.deb)
+          if (( ${#appimages[@]} == 0 || ${#debs[@]} == 0 )); then
+            echo "::error::The build must produce both an AppImage and a .deb"
+            exit 1
+          fi
+          sha256sum "${appimages[@]}" "${debs[@]}" > SHA256SUMS
+          sha256sum --check SHA256SUMS
+        shell: bash
+      - name: Upload Linux bundles
+        uses: actions/upload-artifact@v4
+        # Regular CI still reports build health even if artifact storage is full.
+        # Manual delivery must fail visibly when the download was not uploaded.
+        continue-on-error: ${{ github.event_name != 'workflow_dispatch' }}
         with:
           name: victorious-flash-linux
-          retention-days: 1
+          retention-days: ${{ github.event_name == 'workflow_dispatch' && 7 || 1 }}
           # AppImage/.deb are already compressed; skip re-compression
           compression-level: 0
           if-no-files-found: error
           path: |
             target/release/bundle/appimage/*.AppImage
             target/release/bundle/deb/*.deb
+            target/release/bundle/SHA256SUMS

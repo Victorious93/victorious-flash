@@ -31,13 +31,22 @@ jobs:
         run: ./gradlew --no-daemon :app:lintDebug
       - name: Build debug APK
         run: ./gradlew --no-daemon :app:assembleDebug
+      - name: Verify debug APK and generate checksum
+        run: |
+          cd app/build/outputs/apk/debug
+          "$ANDROID_SDK_ROOT/build-tools/36.0.0/apksigner" verify app-debug.apk
+          sha256sum app-debug.apk > SHA256SUMS
+          sha256sum --check SHA256SUMS
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
-        continue-on-error: true
+        continue-on-error: ${{ github.event_name != 'workflow_dispatch' }}
         with:
           name: victorious-flash-android-debug
-          path: android/app/build/outputs/apk/debug/app-debug.apk
-          retention-days: 3
+          path: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            android/app/build/outputs/apk/debug/SHA256SUMS
+          retention-days: ${{ github.event_name == 'workflow_dispatch' && 7 || 3 }}
+          if-no-files-found: error
           compression-level: 0
       - name: Upload test reports
         if: failure()
