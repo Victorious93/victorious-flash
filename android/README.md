@@ -35,7 +35,7 @@ read-only USB disk or CD-ROM holding one verified ISO/IMG, so a PC can boot it. 
 ```
 cd android && ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 ```
-Needs the Android SDK (platform 36, build-tools 36.0.0) and JDK 17+. CI: `.github/workflows/android.yml`.
+Needs the Android SDK (platform 36, build-tools 36.0.0) and JDK 17+. CI: [Android workflow](../.github/workflows/android.yml). Download the `victorious-flash-android-debug` artifact. Verify the extracted APK with `sha256sum --check SHA256SUMS`; CI also checks the APK signature. If the artifact expired, manually run **Android** again. A successful manual run must upload the artifact, which is kept for seven days. This is a debug APK, not a signed release.
 
 ## Signing
 
