@@ -146,7 +146,7 @@ The bridge applies the same rules for `flash.image.write`. Its result reports `i
 
 ## Victorious fleet
 
-Victorious Flash is part of the [Victorious Framework](https://victorious-framework.pages.dev), a family of Android and PC tools by Don Victor. **It works standalone; fleet integrations are optional.** Related: [droidcommand-AI](https://github.com/Victorious93/droidcommand-AI) (fleet controller), [VictorLinux](https://github.com/Victorious93/VictorLinux), [VictorRecovery](https://github.com/Victorious93/VictorRecovery). The roster is in [victorious-fleet](https://github.com/Victorious93/victorious-fleet) and live status is in [fleet-manifest](https://github.com/Victorious93/fleet-manifest).
+Victorious Flash is part of the [Victorious Framework](https://victorious-framework.pages.dev), a family of Android and PC tools by Victorious. **It works standalone; fleet integrations are optional.** Related: [droidcommand-AI](https://github.com/Victorious93/droidcommand-AI) (fleet controller), [VictorLinux](https://github.com/Victorious93/VictorLinux), [VictorRecovery](https://github.com/Victorious93/VictorRecovery). The roster is in [victorious-fleet](https://github.com/Victorious93/victorious-fleet) and live status is in [fleet-manifest](https://github.com/Victorious93/fleet-manifest).
 
 ## Contributing
 
@@ -155,4 +155,4 @@ Issues and pull requests are welcome. Keep changes focused, match the existing c
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Copyright (c) 2026 Don Victor / Victorious.
+MIT, see [LICENSE](LICENSE). Copyright (c) 2026 Victorious.
