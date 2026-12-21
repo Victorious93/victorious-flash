@@ -3,7 +3,7 @@
 Status: P0 (plan only). No code in this PR.
 
 ## Goal
-Don often has **no USB stick, only a phone**. So the first job of the Android app is to **turn the phone into a bootable USB drive**: plug the phone into a PC, and the PC sees an ISO/IMG as a USB disk and/or CD-ROM, boots it, and runs or installs Linux (like DriveDroid).
+Victorious often has **no USB stick, only a phone**. So the first job of the Android app is to **turn the phone into a bootable USB drive**: plug the phone into a PC, and the PC sees an ISO/IMG as a USB disk and/or CD-ROM, boots it, and runs or installs Linux (like DriveDroid).
 
 Writing to real USB sticks and SD cards comes later.
 
