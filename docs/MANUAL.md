@@ -48,7 +48,7 @@ Victorious Flash takes you from "I want to try Linux" to a **verified**, bootabl
 - **Flash** it to a USB stick or SD card, then read the stick back to make sure it was written correctly.
 - **Install** it, with a plain-language guide that covers backups, boot keys and Secure Boot.
 
-**Its role in Don's Victorious fleet.** Victorious Flash is the fleet's OS-imaging tool. It is a sibling of RootForge and is driven by **DroidCommand AI**. On the desktop, a headless helper called `victorious-flash-bridge` lets DroidCommand AI's `core-flash` module list drives, verify images and write images on a fleet PC over SSH. It uses the same JSON protocol (major version 1) as the RootForge bridge. See [section 5](#5-fleet-integration-and-safety-gates). The Android app is the "phone in your pocket" version: it boots a PC straight from your phone or writes a stick from it.
+**Its role in the Victorious fleet.** Victorious Flash is the fleet's OS-imaging tool. It is a sibling of RootForge and is driven by **DroidCommand AI**. On the desktop, a headless helper called `victorious-flash-bridge` lets DroidCommand AI's `core-flash` module list drives, verify images and write images on a fleet PC over SSH. It uses the same JSON protocol (major version 1) as the RootForge bridge. See [section 5](#5-fleet-integration-and-safety-gates). The Android app is the "phone in your pocket" version: it boots a PC straight from your phone or writes a stick from it.
 
 The desktop app uses navy with electric-green accents. **Red is used only for danger**: erase warnings and errors.
 

@@ -155,4 +155,4 @@ Issues and pull requests are welcome. Keep changes focused, match the existing c
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Copyright (c) 2026 Victorious / Victorious.
+MIT, see [LICENSE](LICENSE). Copyright (c) 2026 Victorious.
