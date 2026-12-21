@@ -45,7 +45,7 @@ interface RemoteSettings {
 
 /**
  * Order of checks: feature switch -> OS caller identity vs pins -> envelope parse -> target -> freshness -> nonce -> dispatch.
- * Destructive actions can only ever yield confirmation_required; they run after Don confirms on the phone.
+ * Destructive actions can only ever yield confirmation_required; they run after Victorious confirms on the phone.
  */
 class RemoteDispatcher(private val settings: RemoteSettings, private val actions: NodeActions, private val nonces: NonceCache, private val clock: () -> Long) {
 
@@ -122,7 +122,7 @@ class RemoteDispatcher(private val settings: RemoteSettings, private val actions
                 results.put(JSONObject().put("stepIndex", i).put("ok", true).put("result", runAction(s.actionRef, s.params, "${env.requestId}#$i", c)))
             } catch (e: RemoteError) {
                 results.put(JSONObject().put("stepIndex", i).put("ok", false).put("error", errObj(e)))
-                // A destructive step always halts the macro: nothing after it may run before Don confirms.
+                // A destructive step always halts the macro: nothing after it may run before Victorious confirms.
                 if (e.code == ErrorCode.CONFIRMATION_REQUIRED) throw RemoteError(e.code, "macro paused at step $i: " + e.message, (e.data ?: JSONObject()).put("stepIndex", i).put("steps", results))
                 if (s.onError == OnError.ABORT) return out.put("completed", false).put("abortedAt", i)
             }

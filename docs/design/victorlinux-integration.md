@@ -1,7 +1,7 @@
 # VictorLinux integration plan (design only)
 
 **Status:** planning only. This document proposes work. It does not implement it.
-No feature code should land until Don approves this plan. This PR must stay open until then.
+No feature code should land until Victorious approves this plan. This PR must stay open until then.
 
 **Hard rule:** standalone in both directions. Victorious Flash must keep working fully without
 VictorLinux (existing catalog images, raw USB/SD writes, rooted gadget, no-root HTTP boot, and
@@ -15,7 +15,7 @@ Claims are marked **[Certain]**, **[Likely]**, or **[Guessing]**.
 
 ## 1. What was reviewed
 
-Reviewed on 16 November 2026, America/New_York, against live remotes. Don also uses Claude Code,
+Reviewed on 16 November 2026, America/New_York, against live remotes. Victorious also uses Claude Code,
 so this plan is based on current trees, not earlier session summaries.
 
 ### 1.1 Victorious Flash (`Victorious93/victorious-flash`, public)
@@ -117,7 +117,7 @@ The eight companion changes in `flash-companion-changes.md` are the backlog this
 | Desktop `Mode` | `direct`, `usb`, `sd` | Persistence is an **opt-in checkbox on USB (and SD, if the image is written there)**, not a fourth mode. Direct install stays the existing GRUB loopback path (Ubuntu/Mint recipes only) and is not a VictorLinux installer. |
 | Android UI mode | `ROOTED`, `NO_ROOT`, `OTG` | The checkbox belongs on **OTG write** only. Rooted gadget and no-root HTTP boot stay read-only ISO paths; they do not grow a new mode. |
 | `gadget` tags | `gadget-disk`, `gadget-cdrom` | Use these only if/when a real ISO has been checked for gadget boot. No new tag. |
-| Fleet ops | `status.get`, `capabilities.get`, `netboot.serve.start`/`stop`, `otg.write`, `gadget.expose` | No new opcode in this work. Persistence, if ever offered over the bridge, is an optional field on `otg.write`, and still requires the on-phone `ERASE` confirm. Default is to leave fleet persistence unsupported until Don says otherwise (open question). |
+| Fleet ops | `status.get`, `capabilities.get`, `netboot.serve.start`/`stop`, `otg.write`, `gadget.expose` | No new opcode in this work. Persistence, if ever offered over the bridge, is an optional field on `otg.write`, and still requires the on-phone `ERASE` confirm. Default is to leave fleet persistence unsupported until Victorious says otherwise (open question). |
 
 `UsbDevice` today has `name`, `path`, `size`, `model`, `transport`, `mounted`, `media`. Sector
 sizes are **not** currently collected (`LSBLK_ARGS` has no `LOG-SEC`/`PHY-SEC`). The planner
@@ -182,7 +182,7 @@ reviewed (`01fdd30`). If that file moves later, re-diff before implementing.
   buffers and a small `BlockIo` trait (`read_at` / `write_at` / `flush`). No Tauri, no
   Android, no `pkexec`.
 - `crates/flash-core/testdata/layout/` — committed golden vectors (see below).
-- `crates/flash-helper` — after Don approves implementation: when the opt-in is on, the
+- `crates/flash-helper` — after Victorious approves implementation: when the opt-in is on, the
   helper (1) re-reads geometry and identity, (2) plans, (3) refuses before opening the
   device for write if the plan fails, (4) raw-writes the ISO, (5) flushes, (6) applies only
   the partition-table bytes, (7) verifies the payload after 32 KiB, (8) locates the data
@@ -315,7 +315,7 @@ Rules:
   an open question.
 
 Same bar as RootForge OS: the parser already accepts `rootforge-os`, but there is no
-catalog row on main until Don has a real image.
+catalog row on main until Victorious has a real image.
 
 ---
 
@@ -366,9 +366,9 @@ Document, without promising untested hardware behaviour:
   a ready VICTORDATA volume on OTG until format works.
 - **Safety filter vs large removable disks.** Today's 2 TiB cap is also a hedge against
   listing a large USB HDD/SSD that is not a "stick". Lifting it after the planner lands
-  needs an explicit Don decision (§7).
+  needs an explicit Victorious decision (§7).
 - **Theme clash.** A surprise whole-app retheme is out of scope for the first code PR
-  unless Don asks for it.
+  unless Victorious asks for it.
 - **Unverified hardware.** Planner tests use sparse files and, in VictorLinux, loop devices
   and QEMU of a generic GRUB image. The real VictorLinux ISO on real firmware is untested
   in both projects.
@@ -399,17 +399,17 @@ Document, without promising untested hardware behaviour:
 
 ## 6. Phased rollout
 
-All phases after 0 wait for Don's approval of this plan. Each phase is its own PR, on a
-branch, not a direct push to main. Merge only when Don has said yes (or, if he later
+All phases after 0 wait for Victorious's approval of this plan. Each phase is its own PR, on a
+branch, not a direct push to main. Merge only when Victorious has said yes (or, if he later
 extends the existing "auto-merge when green" standing rule to these PRs, when every check
 is green and the PR is clean). This design PR itself is **not** auto-merged.
 
-0. **This document** (docs only). Stays open for Don's review.
+0. **This document** (docs only). Stays open for Victorious's review.
 1. **Planner library + golden tests only** in `flash-core` and Kotlin unit tests. Not wired
    to the helper, OTG writer, or UI. No behaviour change for users. Keep the 2 TiB cap.
 2. **Desktop wiring:** checkbox, plan preview, helper apply, payload verify, format
    `VICTORDATA`, MANUAL updates for desktop. 2 TiB cap still on until this is green.
-3. **Lift the desktop 2 TiB cap** only after phase 2 is proven (and after Don answers §7.3).
+3. **Lift the desktop 2 TiB cap** only after phase 2 is proven (and after Victorious answers §7.3).
    **Android:** 4Kn / sector-size refusal, plan UI on the danger path, table apply + payload
    verify. Format on OTG only if §7.5 is decided.
 4. **Phone-ISO boot path** documented in the manual (may ship with phase 2 or 3).
@@ -417,7 +417,7 @@ is green and the PR is clean). This design PR itself is **not** auto-merged.
 
 ---
 
-## 7. Open questions for Don
+## 7. Open questions for Victorious
 
 1. **Theme.** Use dark neon (`#0B0F1A`, `#00E5FF`, `#FF2BD6`) only on the new plan card, or
    retheme the whole desktop and Android app away from the current navy + electric green?
@@ -450,7 +450,7 @@ is green and the PR is clean). This design PR itself is **not** auto-merged.
 ## 8. Out of scope
 
 - Implementing any of the above in this PR.
-- Pushing or merging this PR without Don's approval.
+- Pushing or merging this PR without Victorious's approval.
 - Installing VictorLinux onto an internal disk.
 - New `ImageKind` / `Mode` / fleet opcode variants.
 - Placeholder catalog rows, placeholder URLs, or invented checksums.
