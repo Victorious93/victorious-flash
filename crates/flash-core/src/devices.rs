@@ -120,7 +120,7 @@ mod tests {
        "children":[{"name":"nvme0n1p2","type":"part","rm":false,"mountpoints":["/"]}]},
       {"name":"sda","path":"/dev/sda","type":"disk","rm":false,"hotplug":false,"ro":false,"size":1000204886016,"tran":"sata"},
       {"name":"sdb","path":"/dev/sdb","type":"disk","rm":true,"hotplug":true,"ro":false,"size":31406948352,"vendor":"SanDisk ","model":"Ultra","tran":"usb",
-       "children":[{"name":"sdb1","type":"part","mountpoints":["/media/don/STICK"]}]},
+       "children":[{"name":"sdb1","type":"part","mountpoints":["/media/alex/STICK"]}]},
       {"name":"sdc","path":"/dev/sdc","type":"disk","rm":"1","hotplug":"1","ro":"0","size":"0","tran":"usb"},
       {"name":"sdd","path":"/dev/sdd","type":"disk","rm":true,"hotplug":true,"ro":false,"size":16000000000,"tran":"usb",
        "children":[{"name":"sdd1","type":"part","mountpoints":["/boot/efi"]}]},
@@ -135,7 +135,7 @@ mod tests {
         let names: Vec<_> = devs.iter().map(|d| d.name.as_str()).collect();
         assert_eq!(names, vec!["sdb"]);
         assert_eq!(devs[0].model, "SanDisk Ultra");
-        assert_eq!(devs[0].mounted, vec!["/media/don/STICK"]);
+        assert_eq!(devs[0].mounted, vec!["/media/alex/STICK"]);
     }
     #[test]
     fn sd_cards_allowed_emmc_refused() {

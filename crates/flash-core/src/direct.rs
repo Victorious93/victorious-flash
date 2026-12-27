@@ -14,7 +14,7 @@ pub fn loopback_recipe(distro_id: &str) -> Option<(&'static str, &'static str, &
 }
 
 /// A GRUB `menuentry` for `iso_path`, or None if unsupported or the path is unsafe to embed.
-/// `iso_path` must be the path *on the partition that holds it* (e.g. `/home/don/x.iso` when /home
+/// `iso_path` must be the path *on the partition that holds it* (e.g. `/home/alex/x.iso` when /home
 /// is on the root partition).
 pub fn grub_entry(distro_id: &str, title: &str, iso_path: &str) -> Option<String> {
     let (kernel, initrd, args) = loopback_recipe(distro_id)?;
@@ -31,7 +31,7 @@ mod tests {
     use super::*;
     #[test]
     fn ubuntu_entry() {
-        let e = grub_entry("ubuntu", "Ubuntu 24.04", "/home/don/Downloads/ubuntu.iso").unwrap();
+        let e = grub_entry("ubuntu", "Ubuntu 24.04", "/home/alex/Downloads/ubuntu.iso").unwrap();
         assert!(e.contains("loopback loop ($root)$isofile"));
         assert!(e.contains("linux (loop)/casper/vmlinuz boot=casper iso-scan/filename=$isofile"));
     }
