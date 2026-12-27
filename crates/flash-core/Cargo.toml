@@ -12,3 +12,5 @@ hex = "0.4"
 thiserror = "1"
 # Statically builds liblzma, so no system library is needed at runtime.
 xz2 = { version = "0.1", features = ["static"] }
+# Pure-Rust OpenPGP for vendor signature checks (no gpg needed at runtime).
+pgp = { version = "0.23", default-features = false }
