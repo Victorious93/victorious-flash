@@ -1,4 +1,4 @@
-use flash_core::{catalog, checksum, devices, direct};
+use flash_core::{catalog, checksum, devices, direct, signature};
 use futures_util::StreamExt;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
@@ -57,16 +57,48 @@ async fn download_iso(app: AppHandle, id: String) -> Result<DownloadResult, Stri
             let _ = app2.emit("progress", Progress { phase: "hash".into(), done: n, total }); } })
     }).await.map_err(err)?.map_err(err)?;
 
-    let verified = match &d.sha256 {
-        Some(pinned) => pinned.eq_ignore_ascii_case(&actual),
-        None => {
-            let sums = client.get(&d.checksum_url).send().await.map_err(err)?.error_for_status().map_err(err)?.text().await.map_err(err)?;
-            checksum::verify(&actual, &sums, &d.iso_filename).map_err(err)?; true
-        }
+    // Any failure from here on deletes the download, so an unverified image is never offered for writing.
+    match verify_download(&app, &client, &d, &path, &actual).await {
+        Ok(gpg) => Ok(DownloadResult { path: path.to_string_lossy().into(), sha256: actual, verified: true, gpg }),
+        Err(e) => { let _ = tokio::fs::remove_file(&path).await; Err(format!("{e} The download was deleted.")) }
+    }
+}
+
+async fn fetch(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, String> {
+    let r = client.get(url).send().await.map_err(err)?.error_for_status().map_err(err)?;
+    Ok(r.bytes().await.map_err(err)?.to_vec())
+}
+
+/// Vendor signature first (so the checksum file is trusted only once it is signed), then the SHA-256.
+async fn verify_download(app: &AppHandle, client: &reqwest::Client, d: &catalog::Distro, path: &std::path::Path, actual: &str) -> Result<String, String> {
+    let sums = if d.sha256.is_none() || (d.signature_target == catalog::SignatureTarget::ChecksumFile && d.signature_policy() == catalog::SignaturePolicy::Required) {
+        Some(fetch(client, &d.checksum_url).await?)
+    } else { None };
+    let sig = match (&d.signature_url, d.signature_policy()) {
+        (Some(u), catalog::SignaturePolicy::Required) => Some(fetch(client, u).await.map_err(|e| format!("Could not download the vendor signature: {e}."))?),
+        _ => None,
     };
-    // GPG verification of the checksum file is not implemented yet (MVP stub).
-    let gpg = if d.signature_url.is_some() { "not-checked (stub)" } else { "unavailable" }.to_string();
-    Ok(DownloadResult { path: path.to_string_lossy().into(), sha256: actual, verified, gpg })
+    let _ = app.emit("progress", Progress { phase: "signature".into(), done: 0, total: 0 });
+    let outcome = match d.signature_target {
+        catalog::SignatureTarget::ChecksumFile => signature::verify_entry(d, sig.as_deref(), sums.as_deref()),
+        catalog::SignatureTarget::Image => {
+            let (d2, p2) = (d.clone(), path.to_path_buf());
+            tokio::task::spawn_blocking(move || {
+                let f = std::fs::File::open(&p2).map_err(|e| signature::SignatureError::BadSignature(e.to_string()))?;
+                signature::verify_entry(&d2, sig.as_deref(), Some(std::io::BufReader::new(f)))
+            }).await.map_err(err)?
+        }
+    }.map_err(|e| format!("Signature check FAILED: {e}."))?;
+
+    match &d.sha256 {
+        Some(pinned) if pinned.eq_ignore_ascii_case(actual) => {}
+        Some(pinned) => return Err(format!("Checksum FAILED: expected {pinned}, got {actual}.")),
+        None => {
+            let text = String::from_utf8_lossy(sums.as_deref().unwrap_or_default()).into_owned();
+            checksum::verify(actual, &text, &d.iso_filename).map_err(|e| format!("Checksum FAILED: {e}."))?;
+        }
+    }
+    Ok(outcome.describe())
 }
 
 #[tauri::command]

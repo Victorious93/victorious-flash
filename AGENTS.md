@@ -50,6 +50,8 @@ Handoff: when a ChatGPT draft needs hardening, tests, or review, add it as a Cla
 
 Concrete work an agent can pick up. Re-check the default branch, open pull requests, and these sources before starting, because another agent may already be on the item.
 
+- Pin vendor keys for Arch Linux and openSUSE (catalog `signing_keys`), each confirmed against the vendor's own fingerprint page and the `vendor-signatures` CI job.
+- Signature checks in the Android app (same pinned keys and catalog fields).
 - No open issue is filed. Read `ROADMAP.md`, `README.md` and the open pull requests, then pick the next unfinished item recorded there and name it in your pull request.
 
 See `ROADMAP.md` in this repo for the full roadmap. Re-check the default branch and open pull requests before picking up an item.
@@ -60,6 +62,7 @@ Keep this section current: check off or remove items when they ship, and add new
 
 Running dated log. Newest at top. Add an entry every time a feature ships, new code lands, or a PR merges.
 
+- 2026-12-27 — Victorious: real OpenPGP signature checks on the desktop (`flash_core::signature`, pure-Rust rPGP). Vendor keys pinned by fingerprint in `catalog/keys/` (Ubuntu, Debian, Mint, Raspberry Pi OS); a bad or missing signature, or a wrong SHA-256, deletes the download. New CI job `vendor-signatures.yml` checks the real vendor files online. Arch/openSUSE keys and Android signature checks still open.
 - 2026-12-27 — Victorious: merged the earlier separate agent files (Claude tasks, ChatGPT tasks, and the shared handoff log) into this single AGENTS.md. The earlier handoff notes are kept below.
 
 ### Earlier handoff notes (from the former shared handoff log)
