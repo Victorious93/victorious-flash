@@ -33,7 +33,7 @@ fn run(b: &Bridge<Fake>, line: &str) -> Vec<BridgeResponse> { let mut v = vec![]
 fn last(b: &Bridge<Fake>, line: &str) -> BridgeResponse { run(b, line).pop().unwrap() }
 fn cat(r: &BridgeResponse) -> &str { &r.error.as_ref().expect("expected error").category }
 
-fn write_params() -> Value { json!({"image":"/home/don/img.iso","device":"/dev/sdb","sha256":ABC,"confirm":"sdb"}) }
+fn write_params() -> Value { json!({"image":"/home/alex/img.iso","device":"/dev/sdb","sha256":ABC,"confirm":"sdb"}) }
 
 #[test] fn node_id_format() {
     assert!(is_valid_node_id(NODE));
@@ -121,7 +121,7 @@ fn write_params() -> Value { json!({"image":"/home/don/img.iso","device":"/dev/s
     assert!(prog.iter().any(|f| f.progress.as_ref().unwrap().phase == "verify"));
     assert!(fin.ok && fin.progress.is_none());
     assert_eq!(fin.result.as_ref().unwrap()["verified"], true);
-    assert_eq!(b.sys.helper_calls.borrow()[0], vec!["write", "/home/don/img.iso", "/dev/sdb", ABC]);
+    assert_eq!(b.sys.helper_calls.borrow()[0], vec!["write", "/home/alex/img.iso", "/dev/sdb", ABC]);
 }
 
 #[test] fn helper_mismatch_maps_to_verify_failed() {
@@ -150,7 +150,7 @@ fn write_params() -> Value { json!({"image":"/home/don/img.iso","device":"/dev/s
 #[test] fn write_refuses_image_that_expands_past_the_device() {
     // sdb in the fixture is 31406948352 bytes; an .img.xz whose index says one byte more is refused.
     let b = bridge(Fake { write_size: Some(31_406_948_353), ..Default::default() });
-    let mut p = write_params(); p["image"] = json!("/home/don/raspios.img.xz");
+    let mut p = write_params(); p["image"] = json!("/home/alex/raspios.img.xz");
     let r = last(&b, &req("flash.image.write", p));
     assert_eq!(cat(&r), "safety_refused");
     assert!(r.error.unwrap().message.contains("expands"));
