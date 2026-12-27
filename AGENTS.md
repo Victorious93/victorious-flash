@@ -15,7 +15,11 @@ Shared fleet standard: [victorious-fleet CLAUDE.md](https://github.com/Victoriou
 
 Concrete work an agent can pick up. Re-check the default branch, open pull requests, and these sources before starting, because another agent may already be on the item.
 
-- No open issue is filed. Read `ROADMAP.md`, `README.md` and the open pull requests, then pick the next unfinished item recorded there and name it in your pull request.
+- F1: Resync `docs/ANDROID_PLAN.md` (from `ROADMAP.md`)
+- F2: Netboot on USB tethering only (option) (from `ROADMAP.md`)
+- F3: AppImage helper (from `ROADMAP.md`)
+- F4: P2 multi-ISO image (from `ROADMAP.md`)
+- F5: P4 Raspberry Pi over OTG (from `ROADMAP.md`)
 
 ## Fleet rules for coding agents
 
