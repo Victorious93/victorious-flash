@@ -1,3 +1,5 @@
+mod piserver_cmd;
+
 use flash_core::{catalog, checksum, devices, direct, signature};
 use futures_util::StreamExt;
 use serde::Serialize;
@@ -102,12 +104,15 @@ async fn verify_download(app: &AppHandle, client: &reqwest::Client, d: &catalog:
 }
 
 #[tauri::command]
-async fn flash(app: AppHandle, iso: String, device: String, typed_confirmation: String, sha256: String) -> Result<String, String> {
+async fn flash(app: AppHandle, iso: String, device: String, typed_confirmation: String, sha256: String, boot_files: Option<String>) -> Result<String, String> {
     let devs = list_devices().await?;
     let target = devs.iter().find(|d| d.path == device).ok_or("device is not an eligible removable disk")?;
     if !devices::confirmation_matches(target, &typed_confirmation) { return Err("confirmation text does not match device name".into()) }
     let helper = std::env::var("VFLASH_HELPER").unwrap_or_else(|_| "/usr/lib/victorious-flash/victorious-flash-helper".into());
-    let mut child = tokio::process::Command::new("pkexec").arg(helper).args(["write", &iso, &device, &sha256])
+    let mut cmd = tokio::process::Command::new("pkexec");
+    cmd.arg(helper).args(["write", &iso, &device, &sha256]);
+    if let Some(dir) = &boot_files { cmd.args(["--boot-files", dir]); }
+    let mut child = cmd
         .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().map_err(err)?;
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     let mut result = String::new();
@@ -119,13 +124,14 @@ async fn flash(app: AppHandle, iso: String, device: String, typed_confirmation: 
     }
     let out = child.wait_with_output().await.map_err(err)?;
     if !out.status.success() { return Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
+    if let Some(dir) = &boot_files { piserver_cmd::forget_card_files(dir); }
     Ok(result)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![list_distros, list_devices, download_iso, flash, direct_entry])
+        .invoke_handler(tauri::generate_handler![list_distros, list_devices, download_iso, flash, direct_entry, piserver_cmd::prepare_pi_server, piserver_cmd::finish_pi_server])
         .run(tauri::generate_context!())
         .expect("error while running Victorious Flash");
 }
