@@ -20,7 +20,7 @@ export default function Flasher({ iso, media, onDone }: { iso: DownloadResult | 
   return (
     <section>
       <h2>Flash {label}</h2>
-      <p>Image: <code>{iso.path}</code> — SHA-256 ✔ {iso.verified ? "verified" : "NOT verified"} · GPG: {iso.gpg}</p>
+      <p>Image: <code>{iso.path}</code> — SHA-256 ✔ {iso.verified ? "verified" : "NOT verified"} · Signature: {iso.gpg}</p>
       <div className="row"><h3>{media === "sd" ? "SD cards" : "Removable USB drives"}</h3><button onClick={refresh}>Refresh</button></div>
       {devices.length === 0 && <p>No {label}s found. Internal disks, eMMC and system disks are never shown.</p>}
       {devices.map((d) => (

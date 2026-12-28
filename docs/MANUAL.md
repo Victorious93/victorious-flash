@@ -121,7 +121,7 @@ Ubuntu 24.04.5 LTS · Fedora Workstation 42 · Linux Mint Cinnamon 22.2 · Debia
   2. The app copies it into its private storage and hashes it while copying.
   3. The expected hash comes from the catalog (pinned, or fetched from the vendor's checksum file), or you paste one in.
   4. **Nothing can be exposed, served or written unless the hashes match.**
-- **GPG signature checks:** 💤 **Planned, not yet available.** The catalog has signature URLs, but the UI reports `not-checked`.
+- **Signature checks (desktop):** ✅ For Ubuntu, Debian, Linux Mint and Raspberry Pi OS the app downloads the vendor's OpenPGP signature and checks it against a vendor key pinned in `catalog/keys/` before it trusts the checksum. A bad or missing signature deletes the download. Arch and openSUSE publish signatures but have no pinned key yet; Fedora and Pop!_OS entries have none. Those say so and rely on the SHA-256. The Android app does not check signatures yet. 💤
 - **Download resume and mirror choice:** 💤 **Planned, not yet available.**
 
 [Screenshot: Checksum verified badge, to be added]

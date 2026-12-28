@@ -11,8 +11,15 @@ pub struct Distro {
     pub checksum_url: String,
     /// File name to look up inside the checksum file.
     pub iso_filename: String,
-    /// Optional detached GPG signature of the checksum file.
+    /// Optional detached OpenPGP signature published by the vendor.
     pub signature_url: Option<String>,
+    /// Fingerprints of the vendor keys allowed to make that signature (shipped in `catalog/keys/`).
+    /// Empty = the signature is not checked yet, and the app says so.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub signing_keys: Vec<String>,
+    /// What the signature covers: the checksum file (most distros) or the image file itself.
+    #[serde(default)]
+    pub signature_target: SignatureTarget,
     pub homepage: String,
     /// Pinned SHA-256 when the vendor has no checksum file (e.g. Pop!_OS API).
     #[serde(default)]
@@ -40,12 +47,36 @@ pub enum ImageKind { #[default] LinuxIso, RootforgeOs, RaspberryPiOs }
 #[serde(rename_all = "kebab-case")]
 pub enum ImageFormat { #[default] Iso, Img, ImgXz }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum SignatureTarget { #[default] ChecksumFile, Image }
+
+/// How far an entry can be checked before it is written.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum SignaturePolicy {
+    /// A signature and pinned keys exist: a missing or bad signature blocks the write.
+    Required,
+    /// The vendor signs it, but no key is pinned here yet: only the SHA-256 is checked.
+    NotPinned,
+    /// The vendor publishes no signature: only the SHA-256 is checked.
+    Unavailable,
+}
+
 /// The three ways to use an image.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum Mode { Direct, Usb, Sd }
 
 impl Distro {
+    pub fn signature_policy(&self) -> SignaturePolicy {
+        match (&self.signature_url, self.signing_keys.is_empty()) {
+            (Some(_), false) => SignaturePolicy::Required,
+            (Some(_), true) => SignaturePolicy::NotPinned,
+            (None, _) => SignaturePolicy::Unavailable,
+        }
+    }
+
     /// Every catalog image can be raw-written to USB or SD. Direct install (boot the ISO from
     /// this computer's disk via GRUB loopback) is only offered where we know the loopback recipe.
     pub fn modes(&self) -> Vec<Mode> {
@@ -76,6 +107,12 @@ pub fn parse_catalog(json: &str) -> Result<Vec<Distro>, CatalogError> {
         if d.iso_filename.contains('/') || d.iso_filename.is_empty() { return Err(bad("bad iso_filename")) }
         if d.gadget.iter().any(|g| g != "gadget-disk" && g != "gadget-cdrom") { return Err(bad("unknown gadget tag")) }
         if let Some(h) = &d.sha256 { if !(h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit())) { return Err(bad("bad sha256")) } }
+        if let Some(u) = &d.signature_url { if !u.starts_with("https://") { return Err(bad("signature URL must be https")) } }
+        if !d.signing_keys.is_empty() && d.signature_url.is_none() { return Err(bad("signing_keys without a signature_url")) }
+        for k in &d.signing_keys {
+            if !crate::signature::is_fingerprint(k) { return Err(bad("signing key must be a full fingerprint")) }
+            if crate::signature::bundled_key(k).is_none() { return Err(bad("signing key is not shipped in catalog/keys")) }
+        }
     }
     Ok(c)
 }
@@ -117,6 +154,39 @@ mod tests {
             assert!(!d.iso_url.contains("_latest"), "{id} must pin a dated release");
             assert_eq!(d.modes(), vec![Mode::Usb, Mode::Sd]);
         }
+    }
+
+    #[test]
+    fn pinned_signatures_cover_the_right_files() {
+        let c = load_catalog().unwrap();
+        let get = |id: &str| c.iter().find(|d| d.id == id).unwrap().clone();
+        for id in ["ubuntu", "debian", "mint"] {
+            let d = get(id);
+            assert_eq!(d.signature_policy(), SignaturePolicy::Required, "{id}");
+            assert_eq!(d.signature_target, SignatureTarget::ChecksumFile, "{id}");
+        }
+        for id in ["raspios-lite-arm64", "raspios-arm64", "raspios-lite-armhf"] {
+            let d = get(id);
+            assert_eq!(d.signature_policy(), SignaturePolicy::Required, "{id}");
+            assert_eq!(d.signature_target, SignatureTarget::Image, "{id}");
+            assert_eq!(d.signature_url.as_deref(), Some(format!("{}.sig", d.iso_url).as_str()));
+        }
+        assert_eq!(get("fedora").signature_policy(), SignaturePolicy::Unavailable);
+        assert_eq!(get("arch").signature_policy(), SignaturePolicy::NotPinned);
+        // Every pinned key loads and has the fingerprint it is filed under.
+        for d in &c { if !d.signing_keys.is_empty() { crate::signature::Keyring::pinned(&d.signing_keys).unwrap(); } }
+    }
+
+    #[test]
+    fn rejects_bad_signing_keys() {
+        let short = format!(r#"[{{"id":"x",{}, "signing_keys":["D94AA3F0EFE21092"]}}]"#, BASE.replace(r#""signature_url":null"#, r#""signature_url":"https://e.test/S.gpg""#));
+        assert!(parse_catalog(&short).is_err());
+        let unknown = format!(r#"[{{"id":"x",{}, "signing_keys":["0000000000000000000000000000000000000000"]}}]"#, BASE.replace(r#""signature_url":null"#, r#""signature_url":"https://e.test/S.gpg""#));
+        assert!(parse_catalog(&unknown).is_err());
+        let no_url = format!(r#"[{{"id":"x",{BASE}, "signing_keys":["843938DF228D22F7B3742BC0D94AA3F0EFE21092"]}}]"#);
+        assert!(parse_catalog(&no_url).is_err());
+        let http = format!(r#"[{{"id":"x",{}}}]"#, BASE.replace(r#""signature_url":null"#, r#""signature_url":"http://e.test/S.gpg""#));
+        assert!(parse_catalog(&http).is_err());
     }
 
     const BASE: &str = r#""name":"X","version":"1","description":"d","iso_url":"https://e.test/a.img","checksum_url":"https://e.test/SUMS","iso_filename":"a.img","signature_url":null,"homepage":"https://e.test""#;

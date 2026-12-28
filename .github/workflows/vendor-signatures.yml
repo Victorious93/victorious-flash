@@ -1,0 +1,40 @@
+name: Vendor signatures (online)
+# Downloads the real signature and signed file for every catalog entry that pins a vendor key, and
+# checks them with the same code the app uses. This proves each pinned key really signs that
+# vendor's current files. No secrets are used.
+on:
+  pull_request:
+    paths: ["catalog/**", "crates/flash-core/**", ".github/workflows/vendor-signatures.yml"]
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1"   # weekly: vendors move files and rotate keys
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build checker
+        run: cargo build -q -p flash-core --example check_signature
+      - name: Check every pinned entry
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/sigs"; mkdir -p "$work"
+          fail=0
+          while IFS=$'\t' read -r id sig target sums img; do
+            dir="$work/$id"; mkdir -p "$dir"
+            curl -fsSL --retry 3 -o "$dir/sig" "$sig"
+            if [ "$target" = "image" ]; then
+              curl -fsSL --retry 3 -o "$dir/data" "$img"
+            else
+              curl -fsSL --retry 3 -o "$dir/data" "$sums"
+            fi
+            if ! target/debug/examples/check_signature "$id" "$dir/sig" "$dir/data"; then fail=1; fi
+            rm -f "$dir/data"
+          done < <(jq -r '.[] | select((.signing_keys // []) | length > 0) | [.id, .signature_url, (.signature_target // "checksum-file"), .checksum_url, .iso_url] | @tsv' catalog/distros.json)
+          exit "$fail"

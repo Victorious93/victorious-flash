@@ -25,7 +25,7 @@ Screenshots coming soon.
 Common to all modes:
 
 - **Distro picker**: a curated catalog (`catalog/distros.json`) with official image and checksum URLs for Ubuntu, Fedora Workstation, Linux Mint Cinnamon, Debian, Pop!_OS, openSUSE Tumbleweed, Arch Linux and Raspberry Pi OS.
-- **Verified downloads**: live download progress, then a SHA-256 check against the vendor's checksum file (GNU and BSD formats) or a pinned hash.
+- **Verified downloads**: live download progress, then a check of the vendor's OpenPGP signature (Ubuntu, Debian, Linux Mint and Raspberry Pi OS, against vendor keys pinned in [`catalog/keys/`](catalog/keys/)), then a SHA-256 check against the vendor's checksum file (GNU and BSD formats) or a pinned hash. A bad or missing signature, or a wrong hash, deletes the download so it cannot be written. Images whose vendor key is not pinned yet (Arch, openSUSE) or that have no signature (Fedora, Pop!_OS) say so and rely on the SHA-256.
 - **Install guide**: backups, dual-boot vs. wipe, boot-menu and BIOS keys by vendor, UEFI vs. legacy, Secure Boot and MOK, and partitioning basics.
 
 There is also an [Android app](#android-phone-as-a-bootable-usb) and a [headless fleet bridge](#fleet-bridge-droidcommand-ai).
@@ -100,7 +100,8 @@ packaging             polkit policy for the helper
 ## Roadmap
 
 - [x] SHA-256 verification of downloads and read-back verification after flashing
-- [ ] GPG signature verification (signature URLs are in the catalog, but verification is a stub and the UI reports `not-checked`)
+- [x] OpenPGP signature verification with pinned vendor keys (Ubuntu, Debian, Linux Mint, Raspberry Pi OS); a bad signature blocks the write
+- [ ] Pin keys for Arch Linux and openSUSE; signature checks in the Android app
 - [ ] Bundle the helper in the AppImage
 - [ ] Download resume, mirror selection, catalog auto-update
 
