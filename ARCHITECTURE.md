@@ -14,6 +14,8 @@ flash-bridge (stdin/stdout JSON) ── headless node for droidcommand-AI, same 
 
 [Certain] The `.deb` installs the helper and its polkit policy; the AppImage does not bundle the helper yet (`VFLASH_HELPER` points at an installed one).
 
+Pi server cards: `flash_core::piserver` renders cloud-init `user-data`/`network-config`/`meta-data` (and embeds `pi-server/setup.sh`); the helper's `write ... --boot-files <dir>` adds them to the card's first FAT partition through `flash_core::bootfiles` after the read-back, then reads them back. [Certain] in code and CI; [Guessing] on a real Pi until tested.
+
 ## 2. Android (`android/`)
 
 | Package | Mode | Needs |

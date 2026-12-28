@@ -6,3 +6,4 @@ license = "MIT"
 
 [dependencies]
 flash-core = { path = "../flash-core" }
+libc = "0.2"

@@ -105,6 +105,33 @@ packaging             polkit policy for the helper
 - [ ] Bundle the helper in the AppImage
 - [ ] Download resume, mirror selection, catalog auto-update
 
+## Pi server cards (WireGuard VPN and Headscale)
+
+Mode **Pi server** makes a Raspberry Pi SD card that sets itself up as a **WireGuard VPN server**, a **Headscale** server (your own Tailscale control server), or both, on its first boot. [Certain] built and tested in CI as described below. [Guessing] not yet run on a real Pi.
+
+1. Pick WireGuard, Headscale or both, a name for the Pi, a user name, optional Wi-Fi, and the devices that may use the VPN.
+2. The app downloads Raspberry Pi OS Lite (64-bit), checks Raspberry Pi's signature and the pinned SHA-256, and makes the keys.
+3. You pick the SD card and **type its device name**; the card is written, read back, and the setup files are added to its boot partition and read back too.
+4. Put the card in the Pi (Pi 5, 4, 3 or Zero 2 W) and power it on. On first boot it installs WireGuard and/or Headscale, starts them, and writes `victorious-setup-result.txt` to the card's boot partition.
+5. Back in the app, **Get the device configs from the Pi** fetches the Pi's WireGuard public key over SSH and saves one `wg-<device>.conf` per device.
+
+How it works: Raspberry Pi OS Trixie runs cloud-init from `user-data`, `network-config` and `meta-data` on its FAT boot partition. Victorious Flash writes those files (`flash_core::piserver`) without mounting anything (`flash_core::bootfiles`, only those names, only the first FAT partition). The embedded script `crates/flash-core/pi-server/setup.sh` does the setup.
+
+Keys and secrets:
+- The **WireGuard server key is made on the Pi** and never leaves it. Only its public key is copied back.
+- Device keys and the SSH login key are made on this PC and saved under `~/.local/share/victorious-flash/pi-servers/<name>/keys/`, created owner-only (0600 files, 0700 folders). They are never logged or committed.
+- The Pi's SSH host key is made on this PC so the app can pin it (no "trust this host?" step). It and the Wi-Fi password travel on the card once: the Pi wipes them from the card after first boot, and the app deletes its copy of the card files after a successful write. Flash memory may keep old copies of wiped blocks, so treat the card as private.
+- SSH is key-only (no password login).
+
+Limits:
+- WireGuard from outside your home needs one UDP port forwarded on your router and an address that reaches it (a public IP or a dynamic DNS name).
+- Headscale from outside your home needs your own domain with HTTPS in front of it. At home, `http://<name>.local:8080` works for Tailscale apps on the same network. [Likely]
+- Headscale is installed from the project's GitHub release package for version `HEADSCALE_VERSION` in `crates/flash-core/src/piserver.rs`, checked against the release's `checksums.txt` on this PC and again on the Pi. It is not signature-checked.
+- First boot needs internet to install WireGuard from Debian's archive.
+- Not built yet: the VictorLinux button, flashing from the Android app over OTG, and finishing setup over the USB cable. Those come later.
+
+Tests: `cargo test -p flash-core` (rendering, input checks, key formats, writing into a synthetic FAT boot partition and reading it back); CI also validates the files with `cloud-init schema`, runs `shellcheck`, and runs `setup.sh` against a fake root with stub commands (`pi-server/test_setup_sh.py`). The online job checks that the pinned Headscale package exists, matches its checksum and has the config keys the script edits.
+
 ## Android: phone as a bootable USB
 
 For people with a phone but no USB stick, `android/` holds a Kotlin + Jetpack Compose app that turns a **rooted** phone into a read-only USB disk or CD-ROM holding one verified ISO/IMG, so a PC can boot it. Root is needed because Android has no non-root API for acting as a USB disk, and some kernels have no `mass_storage` function at all, in which case the app says so. See [android/README.md](android/README.md) for how it works and its safety rules, and [docs/ANDROID_PLAN.md](docs/ANDROID_PLAN.md) for the plan and later phases.

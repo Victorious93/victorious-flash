@@ -19,6 +19,19 @@ jobs:
       - run: npm ci
       - name: Rust tests (device filtering, checksums, catalog)
         run: cargo test -p flash-core -p victorious-flash-bridge
+      - name: Pi server card files (cloud-init schema, setup script)
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y cloud-init shellcheck python3-yaml
+          shellcheck crates/flash-core/pi-server/setup.sh
+          export VF_PI_SAMPLES="$RUNNER_TEMP/pi-samples"; mkdir -p "$VF_PI_SAMPLES"
+          cargo test -p flash-core write_samples_for_ci -- --ignored
+          # enable_ssh is Raspberry Pi OS's own cloud-init key, unknown to upstream's schema.
+          grep -v '^enable_ssh:' "$VF_PI_SAMPLES/user-data" > "$VF_PI_SAMPLES/user-data.upstream"
+          cloud-init schema -c "$VF_PI_SAMPLES/user-data.upstream"
+          cloud-init schema -t network-config -c "$VF_PI_SAMPLES/network-config"
+          python3 -I crates/flash-core/pi-server/test_setup_sh.py "$VF_PI_SAMPLES"
       - name: Build privileged helper
         run: cargo build --release -p victorious-flash-helper -p victorious-flash-bridge
       - name: Build AppImage + .deb

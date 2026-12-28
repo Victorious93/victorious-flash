@@ -13,3 +13,4 @@ input { background:#081026; color:var(--text); border:1px solid #24366B; border-
 .progress { position:relative; height:22px; background:var(--panel); border-radius:6px; overflow:hidden; } .progress div { background:var(--accent); height:100%; } .progress span { position:absolute; inset:0; text-align:center; font-size:12px; line-height:22px; mix-blend-mode: difference; }
 .guide { display:grid; grid-template-columns: 220px 1fr; gap:16px; } .guide aside { display:flex; flex-direction:column; gap:6px; } .guide aside button { text-align:left; }
 table { border-collapse: collapse; width:100%; } td, th { border-bottom:1px solid #24366B; padding:6px; text-align:left; }
+.muted { color: var(--muted); }

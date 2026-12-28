@@ -260,6 +260,10 @@ This mode is on main (PR #16). It has **not been tested on a real phone and stic
 
 [Screenshot: OTG DANGER confirmation screen, to be added]
 
+### 3.7a Pi server cards (desktop) ✅ built, not yet tested on a real Pi
+
+Choose **Pi server** as the mode. See the README section "Pi server cards" for the steps, where the keys are kept, and the limits. In short: pick WireGuard and/or Headscale, type the SD card's device name, put the card in the Pi, then press **Get the device configs from the Pi** once it has booted. If setup fails, put the card back in the PC and read `victorious-setup-result.txt`.
+
 ### 3.8 Fleet bridge
 
 - **Desktop:** ✅ Available (main). See section 5.

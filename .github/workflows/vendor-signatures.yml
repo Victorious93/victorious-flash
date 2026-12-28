@@ -19,7 +19,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build checker
-        run: cargo build -q -p flash-core --example check_signature
+        run: cargo build -q -p flash-core --example check_signature --example card_files
       - name: Check every pinned entry
         shell: bash
         run: |
@@ -35,6 +35,34 @@ jobs:
               curl -fsSL --retry 3 -o "$dir/data" "$sums"
             fi
             if ! target/debug/examples/check_signature "$id" "$dir/sig" "$dir/data"; then fail=1; fi
-            rm -f "$dir/data"
+            # Keep the verified Pi OS Lite image for the card-files check below.
+            if [ "$id" = raspios-lite-arm64 ]; then mv "$dir/data" "$work/raspios-lite.img.xz"; else rm -f "$dir/data"; fi
           done < <(jq -r '.[] | select((.signing_keys // []) | length > 0) | [.id, .signature_url, (.signature_target // "checksum-file"), .checksum_url, .iso_url] | @tsv' catalog/distros.json)
           exit "$fail"
+      - name: Pi server setup files on the real Raspberry Pi OS Lite image
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/sigs"
+          xz -dc "$work/raspios-lite.img.xz" > "$work/raspios-lite.img"
+          export VF_PI_SAMPLES="$RUNNER_TEMP/pi-samples"; mkdir -p "$VF_PI_SAMPLES"
+          cargo test -q -p flash-core write_samples_for_ci -- --ignored
+          target/debug/examples/card_files "$work/raspios-lite.img" "$VF_PI_SAMPLES"
+          # Cross-check with a second FAT reader.
+          sudo apt-get install -y -qq mtools
+          off=$(target/debug/examples/card_files "$work/raspios-lite.img" "$VF_PI_SAMPLES" | sed -n 's/^boot partition at \([0-9]*\).*/\1/p')
+          mtype -i "$work/raspios-lite.img@@$off" ::user-data | cmp - "$VF_PI_SAMPLES/user-data"
+          mdir -i "$work/raspios-lite.img@@$off" ::
+      - name: Headscale package for Pi server cards
+        shell: bash
+        run: |
+          set -euo pipefail
+          v=$(grep -oP 'HEADSCALE_VERSION: &str = "\K[0-9.]+' crates/flash-core/src/piserver.rs)
+          base="https://github.com/juanfont/headscale/releases/download/v$v"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o checksums.txt "$base/checksums.txt"
+          curl -fsSL --retry 3 -o "headscale_${v}_linux_arm64.deb" "$base/headscale_${v}_linux_arm64.deb"
+          grep " headscale_${v}_linux_arm64.deb\$" checksums.txt | sha256sum -c -
+          dpkg-deb --field "headscale_${v}_linux_arm64.deb" Package Version Architecture
+          dpkg-deb -c "headscale_${v}_linux_arm64.deb" | grep -E 'etc/headscale/config.yaml$'
+          dpkg-deb --fsys-tarfile "headscale_${v}_linux_arm64.deb" | tar -xO ./etc/headscale/config.yaml | grep -E '^(server_url|listen_addr):' 

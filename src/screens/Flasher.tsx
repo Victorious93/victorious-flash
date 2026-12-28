@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, DownloadResult, fmtBytes, UsbDevice } from "../api";
 /** Shared USB / SD writer. `media` only filters which removable disks are offered; the pkexec helper re-validates either way. */
-export default function Flasher({ iso, media, onDone }: { iso: DownloadResult | null; media: "usb" | "sd"; onDone: () => void }) {
+export default function Flasher({ iso, media, onDone, bootFiles = null }: { iso: DownloadResult | null; media: "usb" | "sd"; onDone: () => void; bootFiles?: string | null }) {
   const label = media === "sd" ? "SD card" : "USB drive";
   const [devices, setDevices] = useState<UsbDevice[]>([]);
   const [dev, setDev] = useState<UsbDevice | null>(null);
@@ -14,12 +14,13 @@ export default function Flasher({ iso, media, onDone }: { iso: DownloadResult | 
   const confirmed = !!dev && (typed.trim() === dev.name || typed.trim() === dev.path);
   const flash = async () => {
     if (!dev) return; setBusy(true); setStatus("Writing… you'll be asked for your password.");
-    try { await api.flash(iso.path, dev.path, typed, iso.sha256); setStatus("Done! Written and read-back verified."); onDone(); }
+    try { await api.flash(iso.path, dev.path, typed, iso.sha256, bootFiles); setStatus(bootFiles ? "Done! Written, read-back verified, and the Pi server setup files are on the card." : "Done! Written and read-back verified."); onDone(); }
     catch (e) { setStatus(`Failed: ${e}`); } finally { setBusy(false); }
   };
   return (
     <section>
       <h2>Flash {label}</h2>
+      {bootFiles && <p>After writing, the Pi server setup files are added to the card and read back.</p>}
       <p>Image: <code>{iso.path}</code> — SHA-256 ✔ {iso.verified ? "verified" : "NOT verified"} · Signature: {iso.gpg}</p>
       <div className="row"><h3>{media === "sd" ? "SD cards" : "Removable USB drives"}</h3><button onClick={refresh}>Refresh</button></div>
       {devices.length === 0 && <p>No {label}s found. Internal disks, eMMC and system disks are never shown.</p>}
