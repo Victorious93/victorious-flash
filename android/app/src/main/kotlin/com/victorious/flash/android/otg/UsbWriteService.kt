@@ -34,6 +34,8 @@ class UsbWriteService : Service() {
         const val ACTION_WRITE = "com.victorious.flash.android.OTG_WRITE"
         const val ACTION_CANCEL = "com.victorious.flash.android.OTG_CANCEL"
         const val EXTRA_DEVICE = "device"; const val EXTRA_PATH = "path"; const val EXTRA_SHA = "sha"; const val EXTRA_CONFIRMED_BYTES = "confirmed_bytes"
+        /** Optional: a folder of Pi server boot files (made by the Pi server card) to add after the image is verified. */
+        const val EXTRA_CARD_DIR = "card_dir"
         private const val CHANNEL = "otg"; private const val NOTIF = 3
         private val _state = MutableStateFlow(State())
         val state: StateFlow<State> = _state
@@ -66,16 +68,22 @@ class UsbWriteService : Service() {
         startInForeground("Preparing…", 0, 0)
         val name = i.getStringExtra(EXTRA_DEVICE); val path = i.getStringExtra(EXTRA_PATH); val sha = i.getStringExtra(EXTRA_SHA)
         val confirmed = i.getLongExtra(EXTRA_CONFIRMED_BYTES, -1)
+        val cardDir = i.getStringExtra(EXTRA_CARD_DIR)
         target = name
         ContextCompat.registerReceiver(this, detach, IntentFilter(UsbManager.ACTION_USB_DEVICE_DETACHED), ContextCompat.RECEIVER_NOT_EXPORTED)
         wake = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "vflash:otg").apply { acquire(6 * 60 * 60 * 1000L) }
         _state.value = State(running = true, phase = "Preparing")
-        worker = Thread({ finish(runCatching { work(name, path, sha, confirmed) }) }, "otg-writer").also { it.start() }
+        worker = Thread({ finish(runCatching { work(name, path, sha, confirmed, cardDir) }) }, "otg-writer").also { it.start() }
     }
 
-    private fun work(name: String?, path: String?, sha: String?, confirmed: Long): DiskWriter.Result {
+    private var piFiles = 0
+
+    private fun work(name: String?, path: String?, sha: String?, confirmed: Long, cardDir: String?): DiskWriter.Result {
         val f = path?.let(::File)?.takeIf { it.isFile } ?: throw IOException("The verified image is missing")
         if (sha.isNullOrBlank()) throw IOException("No expected SHA-256")
+        val card = cardDir?.let { com.victorious.flash.android.piserver.PiCardFiles.load(this, File(it)) }
+        val xz = XzImage.isXz(f.name)
+        val imageBytes = if (xz) XzImage.uncompressedSize(f) else f.length()
         val m = getSystemService(USB_SERVICE) as UsbManager
         val d = m.deviceList.values.firstOrNull { it.deviceName == name } ?: throw IOException("The USB stick is no longer attached")
         return UsbBulkTransport.open(m, d).use { t ->
@@ -84,20 +92,34 @@ class UsbWriteService : Service() {
             if (dev.bytes != confirmed) throw IOException("The attached stick (${humanBytes(dev.bytes)}) is not the one you confirmed. Nothing was written.")
             val meter = RateMeter()
             var last = 0L
-            DiskWriter(dev).run({ f.inputStream() }, f.length(), sha, { cancel.get() }) { p ->
+            val onProgress = { p: DiskWriter.Progress ->
                 val (bps, eta) = meter.update(p.phase, p.done, p.total)
-                val label = when (p.phase) { DiskWriter.Phase.HASHING -> "Checking image SHA-256"; DiskWriter.Phase.WRITING -> "Writing"; DiskWriter.Phase.SYNCING -> "Flushing stick cache"; DiskWriter.Phase.VERIFYING -> "Reading back to verify" }
+                val label = when (p.phase) { DiskWriter.Phase.HASHING -> "Checking image SHA-256"; DiskWriter.Phase.WRITING -> if (xz) "Unpacking and writing" else "Writing"; DiskWriter.Phase.SYNCING -> "Flushing stick cache"; DiskWriter.Phase.VERIFYING -> "Reading back to verify" }
                 _state.value = _state.value.copy(phase = label, done = p.done, total = p.total, bytesPerSec = bps, etaSec = eta)
                 val now = System.currentTimeMillis()
                 if (now - last > 1000) { last = now; startInForeground(label, p.done, p.total) }
             }
+            val w = DiskWriter(dev)
+            val r = if (xz) w.runXz({ f.inputStream() }, f.length(), imageBytes, sha, { cancel.get() }, onProgress)
+                    else w.run({ f.inputStream() }, f.length(), sha, { cancel.get() }, onProgress)
+            if (r is DiskWriter.Result.Verified && card != null) {
+                if (cancel.get()) throw WriteCancelled()
+                _state.value = _state.value.copy(phase = "Adding the Pi server setup files", done = 0, total = 0)
+                startInForeground("Adding the Pi server setup files", 0, 0)
+                com.victorious.flash.android.piserver.BootCard.inject(dev, card)
+                piFiles = card.size
+                // The card now holds the files; the phone's copy (with the Pi's private host key) is no longer needed.
+                com.victorious.flash.android.piserver.PiCardFiles.clear(this)
+            }
+            r
         }
     }
 
     private fun finish(r: kotlin.Result<DiskWriter.Result>) {
         val s = r.fold({ res ->
             when (res) {
-                is DiskWriter.Result.Verified -> State(outcome = Outcome.VERIFIED, message = "Write verified: read-back SHA-256 matches (${res.sha256}). Safe to unplug.")
+                is DiskWriter.Result.Verified -> State(outcome = Outcome.VERIFIED, message = "Write verified: read-back SHA-256 matches (${res.sha256})." +
+                    (if (piFiles > 0) " Pi server setup files added and checked ($piFiles files)." else "") + " Safe to unplug.")
                 is DiskWriter.Result.SourceMismatch -> State(outcome = Outcome.FAILED, message = "Image SHA-256 does not match the expected hash. Blocked before writing.\nexpected ${res.expected}\nactual   ${res.actual}")
                 is DiskWriter.Result.TooSmall -> State(outcome = Outcome.FAILED, message = "Stick too small: ${humanBytes(res.deviceBytes)} < image ${humanBytes(res.imageBytes)}. Nothing was written.")
                 is DiskWriter.Result.VerifyMismatch -> State(outcome = Outcome.FAILED, message = "VERIFY FAILED: the data read back from the stick does not match the image. Do not use this stick to boot. The stick may be fake/failing; try another.")

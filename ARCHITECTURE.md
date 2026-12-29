@@ -14,19 +14,20 @@ flash-bridge (stdin/stdout JSON) ── headless node for droidcommand-AI, same 
 
 [Certain] The `.deb` installs the helper and its polkit policy; the AppImage does not bundle the helper yet (`VFLASH_HELPER` points at an installed one).
 
-Pi server cards: `flash_core::piserver` renders cloud-init `user-data`/`network-config`/`meta-data` (and embeds `pi-server/setup.sh`); the helper's `write ... --boot-files <dir>` adds them to the card's first FAT partition through `flash_core::bootfiles` after the read-back, then reads them back. [Certain] in code and CI; [Guessing] on a real Pi until tested.
+Pi server cards: `flash_core::piserver` renders cloud-init `user-data`/`network-config`/`meta-data` (and embeds `catalog/pi-server/setup.sh`); the helper's `write ... --boot-files <dir>` adds them to the card's first FAT partition through `flash_core::bootfiles` after the read-back, then reads them back. [Certain] in code and CI; [Guessing] on a real Pi until tested.
 
 ## 2. Android (`android/`)
 
 | Package | Mode | Needs |
 |---|---|---|
 | `gadget/` | Phone shows a verified ISO to a PC as a USB disk or CD-ROM (configfs or legacy `android_usb`), with a probe, path safety and restore on stop | root |
-| `otg/` | Writes an image to a USB stick over OTG: USB bulk-only transport, SCSI commands, block writer with read-back | no root |
+| `otg/` | Writes an image (`.iso`, `.img` or `.img.xz`, unpacked while writing) to a USB stick or SD card reader over OTG: USB bulk-only transport, SCSI commands, block writer with read-back | no root |
 | `netboot/` | HTTP server for an ISO plus EFI boot files, on the phone's USB-tethering, hotspot or Wi-Fi addresses | no root |
+| `piserver/` | Pi server cards over OTG: the desktop's card renderer ported byte for byte (golden-tested), keys made on the phone, a small FAT16/FAT32 writer for the boot partition, and reading the Pi's key back after first boot | no root |
 | `image/`, `catalog/` | SHA-256 verification and the image list | — |
 | `remote/` | Fleet bridge service (`FLEET_BRIDGE`), off by default, pinned controllers, on-phone confirmation | — |
 
-[Certain] 16 unit-test files, including a QEMU netboot test in CI.
+[Certain] 20 unit-test files, including a QEMU netboot test and real `mkfs.fat`/`fsck.fat` FAT checks in CI.
 
 ## 3. Surfaces
 

@@ -18,7 +18,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-pub const SETUP_SH: &str = include_str!("../pi-server/setup.sh");
+pub const SETUP_SH: &str = include_str!("../../../catalog/pi-server/setup.sh");
 pub const WG_SUBNET: &str = "10.66.0.0/24";
 pub const WG_SERVER_ADDR: &str = "10.66.0.1";
 pub const MAX_WG_CLIENTS: usize = 50;
@@ -373,6 +373,35 @@ mod tests {
         assert!(conf.contains("Endpoint = vpn.example.com:51820") && conf.contains("Address = 10.66.0.2/32"));
         assert!(wg_client_config(&p, "10.66.0.2", &q, "x\nPostUp = rm").is_err());
         assert_eq!(known_hosts_line("pi-vpn", &su), format!("pi-vpn.local {}\n", su.rsplit_once(' ').unwrap().0));
+    }
+
+    /// The Android app renders the same files (`piserver/PiServerFiles.kt`); both must match these goldens.
+    /// Regenerate with `VF_UPDATE_GOLDEN=1 cargo test -p flash-core golden`.
+    #[test]
+    fn golden_files_match() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden-pi-server");
+        let (wg_priv, wg_pub) = wg_keypair([3u8; 32]);
+        let (_, ssh_pub) = ssh_keypair([2u8; 32], "victorious-flash@pi-vpn").unwrap();
+        let mut r = req();
+        // Inputs that the Kotlin side reads back from request.json.
+        let request = serde_json::json!({
+            "request": &r, "instance_id": "0123456789abcdef",
+            "wg_seed_hex": hex::encode([3u8; 32]), "wg_private": wg_priv, "wg_public": wg_pub,
+            "ssh_seed_hex": hex::encode([2u8; 32]), "ssh_comment": "victorious-flash@pi-vpn", "ssh_public": ssh_pub,
+            "client_config": wg_client_config(&wg_priv, "10.66.0.2", &wg_keypair([9u8; 32]).1, "vpn.example.com:51820").unwrap(),
+            "client_config_server_public": wg_keypair([9u8; 32]).1,
+        });
+        r.usb_gadget = true;
+        let f = render(&r, "0123456789abcdef").unwrap();
+        let files = [("request.json", serde_json::to_string_pretty(&request).unwrap() + "\n"), ("user-data", f.user_data),
+                     ("network-config", f.network_config.unwrap()), ("meta-data", f.meta_data)];
+        let update = std::env::var("VF_UPDATE_GOLDEN").is_ok();
+        for (name, body) in files {
+            let p = format!("{dir}/{name}");
+            if update { std::fs::create_dir_all(dir).unwrap(); std::fs::write(&p, &body).unwrap(); continue }
+            let want = std::fs::read_to_string(&p).unwrap_or_else(|_| panic!("missing golden {p}; run with VF_UPDATE_GOLDEN=1"));
+            assert_eq!(body, want, "{name} differs from its golden file; regenerate with VF_UPDATE_GOLDEN=1 if intended");
+        }
     }
 
     /// Writes the rendered files for the CI cloud-init schema check (run with --ignored).

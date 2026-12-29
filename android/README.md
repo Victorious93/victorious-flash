@@ -108,8 +108,26 @@ Requirements
 - An OTG adapter or USB-C stick, and a phone that can power the stick (some phones cannot power hungry drives;
   use a powered hub then). Use a raw USB mass-storage flash drive, not an SD reader with multiple LUNs (LUN 0 only).
 
+Pi server cards (same feature as the desktop's Pi server mode)
+- Pick Raspberry Pi OS (`.img.xz`, SHA-256 pinned in the catalog) in step 2, use a **single-slot** USB SD card reader,
+  turn on *Pi server setup*, fill in the form and tap *Prepare setup files*. The image is unpacked while it is written
+  (org.tukaani xz); the vendor hash is of the `.xz` file and is checked before writing and again while streaming, and
+  the read-back is compared with the hash of the unpacked bytes. The size comes from the xz index and must match.
+- After the verified write, `piserver/Fat.kt` (a small FAT16/FAT32 writer: replace or create a file in the boot
+  partition's root or one folder, long names, both FAT copies, FSInfo) adds `user-data`, `network-config`,
+  `meta-data` and `victorious/headscale.deb`, then re-reads the card and compares each file's SHA-256.
+- `piserver/PiServerFiles.kt` is the desktop's `flash_core::piserver` ported byte for byte; `PiServerFilesTest`
+  checks it against the desktop's golden files. Keys (WireGuard X25519, SSH Ed25519) are made on the phone with
+  BouncyCastle and kept in the app's no-backup storage (`allowBackup` is off). The card's copy of the files is
+  deleted once the card holds them. The WireGuard server key is made on the Pi.
+- *Finish a Pi server* reads `victorious-wireguard-server.pub` and `victorious-setup-result.txt` from the card after
+  the Pi's first boot and shows each device's WireGuard config as a QR code (zxing) with a Share button. Each QR code
+  holds that device's private key.
+- The phone checks the SHA-256 only, not Raspberry Pi's OpenPGP signature (the desktop does both; the weekly online CI
+  job checks the signature against the same pinned hash).
+
 Limits
-- Raw images only (.iso/.img). Hybrid ISOs (Ubuntu, Fedora, Debian…) boot; Windows ISOs written raw do not.
+- Raw images only (.iso/.img), plus .img.xz. Hybrid ISOs (Ubuntu, Fedora, Debian…) boot; Windows ISOs written raw do not.
 - Block sizes 512/1024/2048/4096; images above 2 TiB not supported (READ/WRITE(10)).
 - Speed is bounded by the phone's USB stack (often 5–30 MB/s); read-back verify roughly doubles the time.
 - Not yet tested on real hardware: the BOT/SCSI layer is tested only against an in-memory simulated stick and

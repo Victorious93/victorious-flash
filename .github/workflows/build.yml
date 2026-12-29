@@ -24,7 +24,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get install -y cloud-init shellcheck python3-yaml
-          shellcheck crates/flash-core/pi-server/setup.sh
+          shellcheck catalog/pi-server/setup.sh
           export VF_PI_SAMPLES="$RUNNER_TEMP/pi-samples"; mkdir -p "$VF_PI_SAMPLES"
           cargo test -p flash-core write_samples_for_ci -- --ignored
           # enable_ssh is Raspberry Pi OS's own cloud-init key, unknown to upstream's schema.

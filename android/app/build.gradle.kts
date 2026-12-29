@@ -44,6 +44,7 @@ android {
     // Ship the shared desktop catalog (../../catalog/distros.json) as an app asset.
     sourceSets["main"].assets.srcDir("../../catalog")
     testOptions { unitTests { isReturnDefaultValues = true } }
+    packaging { resources { excludes += setOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF") } }
 }
 
 dependencies {
@@ -58,6 +59,10 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.documentfile:documentfile:1.0.1")
+    // Pi server cards: WireGuard (X25519) and SSH (Ed25519) keys made on the phone, .img.xz images, QR codes for clients.
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
+    implementation("org.tukaani:xz:1.10")
+    implementation("com.google.zxing:core:3.5.3")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303") // android.jar's org.json is a stub in unit tests
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")

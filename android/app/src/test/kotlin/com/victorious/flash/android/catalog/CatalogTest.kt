@@ -24,4 +24,10 @@ class CatalogTest {
         assertEquals(listOf("a"), e.map { it.id })
         assertTrue(e[0].defaultCdrom)
     }
+
+    @Test fun piImagesAreTheXzRaspberryPiOsEntriesWithAPinnedHash() {
+        val e = Catalog.parsePiImages(File("../../catalog/distros.json").readText())
+        assertTrue(e.any { it.id == "raspios-lite-arm64" })
+        for (x in e) { assertTrue(x.isoFilename.endsWith(".img.xz")); assertEquals(64, x.sha256!!.length) }
+    }
 }
