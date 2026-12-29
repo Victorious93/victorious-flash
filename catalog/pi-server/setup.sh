@@ -19,13 +19,21 @@ ok=()
 fail=()
 note() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*"; }
 
+# Set when a step failed for want of internet; the setup then runs again at every boot until it has finished.
+NEED_NET=0
+RETRY_FLAG=$R/etc/victorious-pi/retry
+RETRY_UNIT=$R/etc/systemd/system/victorious-pi-setup.service
+
+# Waits up to about 10 minutes for internet: over a USB cable the PC may start sharing its connection
+# only after the Pi has booted.
 apt_install() {
   local i
-  for i in 1 2 3 4 5 6; do
+  for i in $(seq 1 "${VF_APT_TRIES:-30}"); do
     if apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$@"; then return 0; fi
     note "apt attempt $i failed; waiting for the network"
     sleep 20
   done
+  NEED_NET=1
   return 1
 }
 
@@ -67,7 +75,9 @@ setup_headscale() {
   local deb="$BOOT/victorious/headscale.deb"
   [ -s "$deb" ] || { note "Headscale package missing from the card"; return 1; }
   echo "${VF_HS_DEB_SHA256}  ${deb}" | sha256sum -c --quiet - || { note "Headscale package checksum mismatch"; return 1; }
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$deb" || dpkg -i "$deb" || return 1
+  # The package may install without internet when nothing it needs is missing.
+  local before=$NEED_NET
+  if ! apt_install "$deb"; then dpkg -i "$deb" || return 1; NEED_NET=$before; fi
   local cfg="$R/etc/headscale/config.yaml"
   [ -f "$cfg" ] || { note "Headscale config not found at $cfg"; return 1; }
   sed -i -E "s|^server_url:.*|server_url: ${VF_HS_SERVER_URL}|; s|^listen_addr:.*|listen_addr: 0.0.0.0:${VF_HS_PORT}|" "$cfg"
@@ -97,11 +107,43 @@ for f in user-data network-config; do
 done
 sync
 
+# No internet yet (for example a USB cable without sharing turned on on the PC): try again at every
+# boot until every part has worked. A part that failed for another reason is not retried.
+if [ "${#fail[@]}" -gt 0 ] && [ "$NEED_NET" = 1 ]; then
+  touch "$RETRY_FLAG"
+  mkdir -p "$(dirname "$RETRY_UNIT")"
+  cat >"$RETRY_UNIT" <<'UNIT'
+[Unit]
+Description=Victorious Flash Pi server setup (runs again until it has finished)
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/etc/victorious-pi/retry
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/victorious-pi-setup
+TimeoutStartSec=20min
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  chmod 0644 "$RETRY_UNIT"
+  systemctl enable victorious-pi-setup.service || note "could not enable the retry service"
+elif [ -e "$RETRY_FLAG" ]; then
+  rm -f "$RETRY_FLAG"
+  systemctl disable victorious-pi-setup.service || true
+  rm -f "$RETRY_UNIT"
+fi
+
 {
   echo "Victorious Flash Pi server setup, $(date -u +%FT%TZ)"
   echo "Host: $(hostname)"
   for s in "${ok[@]}"; do echo "OK: $s"; done
-  for s in "${fail[@]}"; do echo "FAILED: $s (details in $LOG on the Pi)"; done
+  if [ "$NEED_NET" = 1 ]; then
+    for s in "${fail[@]}"; do echo "WAITING: $s (no internet yet; it tries again at every boot)"; done
+  else
+    for s in "${fail[@]}"; do echo "FAILED: $s (details in $LOG on the Pi)"; done
+  fi
 } >"$RESULT"
 chmod 0644 "$RESULT"
 note "setup end ok=${#ok[@]} failed=${#fail[@]}"

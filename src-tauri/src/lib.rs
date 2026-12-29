@@ -129,17 +129,19 @@ async fn flash(app: AppHandle, iso: String, device: String, typed_confirmation: 
 }
 
 #[derive(Serialize, Default, PartialEq, Debug)]
-struct StartupOptions { pi_server: bool, device: Option<String> }
+struct StartupOptions { pi_server: bool, device: Option<String>, finish: bool }
 
 /// `victorious-flash --pi-server [--device /dev/sdX]`: open straight in Pi server mode (VictorLinux's
 /// "Set up a Pi server" button and its SD-card prompt use this). `--device` only preselects a card;
 /// it must still be an eligible removable disk, and the typed device name is still required.
+/// `--pi-server --finish` opens on finishing a Pi this PC already made a card for (for a Pi plugged in by USB cable).
 fn parse_startup(args: &[String]) -> StartupOptions {
     let mut o = StartupOptions::default();
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--pi-server" => o.pi_server = true,
+            "--finish" => o.finish = true,
             "--device" => o.device = it.next().filter(|d| devices::is_safe_device_path(d)).cloned(),
             _ => {}
         }
@@ -157,7 +159,8 @@ mod tests {
     #[test]
     fn startup_flags() {
         assert_eq!(parse_startup(&s(&[])), StartupOptions::default());
-        assert_eq!(parse_startup(&s(&["--pi-server", "--device", "/dev/sdb"])), StartupOptions { pi_server: true, device: Some("/dev/sdb".into()) });
+        assert_eq!(parse_startup(&s(&["--pi-server", "--device", "/dev/sdb"])), StartupOptions { pi_server: true, device: Some("/dev/sdb".into()), finish: false });
+        assert!(parse_startup(&s(&["--pi-server", "--finish"])).finish);
         // Anything that is not a plain /dev/<name> is dropped.
         assert_eq!(parse_startup(&s(&["--pi-server", "--device", "/dev/../etc/x"])).device, None);
         assert_eq!(parse_startup(&s(&["--device"])).device, None);
@@ -167,7 +170,7 @@ mod tests {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![list_distros, list_devices, download_iso, flash, direct_entry, startup_options, piserver_cmd::prepare_pi_server, piserver_cmd::finish_pi_server])
+        .invoke_handler(tauri::generate_handler![list_distros, list_devices, download_iso, flash, direct_entry, startup_options, piserver_cmd::prepare_pi_server, piserver_cmd::finish_pi_server, piserver_cmd::list_pi_servers, piserver_cmd::pi_usb_links, piserver_cmd::share_with_pi, piserver_cmd::stop_sharing_with_pi])
         .run(tauri::generate_context!())
         .expect("error while running Victorious Flash");
 }

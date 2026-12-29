@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { api, DownloadResult, PiServerForm, Prepared } from "../api";
+import { useEffect, useState } from "react";
+import { api, DownloadResult, PiServerForm, PiUsbLink, Prepared, SavedPi } from "../api";
 
 const PI_IMAGE = "raspios-lite-arm64";
 const guessTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { return ""; } };
@@ -59,34 +59,78 @@ export default function PiServer({ onReady }: { onReady: (iso: DownloadResult, p
   );
 }
 
+/** A Pi plugged into this PC by USB cable (gadget mode): share this PC's internet with it so its
+ *  first-boot setup can install everything without Wi-Fi or a network cable. */
+function UsbLinks() {
+  const [links, setLinks] = useState<PiUsbLink[]>([]);
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const refresh = () => api.piUsbLinks().then(setLinks).catch((e) => setMsg(String(e)));
+  useEffect(() => { refresh(); const t = setInterval(refresh, 4000); return () => clearInterval(t); }, []);
+  const act = async (f: () => Promise<void>) => { setBusy(true); setMsg(""); try { await f(); await refresh(); } catch (e) { setMsg(String(e)); } finally { setBusy(false); } };
+  return (
+    <>
+      <h3>Pi on a USB cable</h3>
+      {links.length === 0 && <p className="muted">No Raspberry Pi is plugged in by USB cable. Use the Pi's USB-C port (Pi 4, Pi 5) or the micro-USB port next to HDMI (Pi Zero). Cards made here have USB gadget mode on unless you turned it off.</p>}
+      {links.map((l) => (
+        <div key={l.ifname} className="card">
+          <strong>Raspberry Pi on {l.ifname}</strong>{l.serial && <span className="muted"> (serial {l.serial})</span>}
+          <p>{l.shared ? `This PC shares its internet with this Pi${l.addresses.length ? `; the Pi is at ${l.addresses.join(", ")}` : "; waiting for the Pi to take an address"}.` : "Share this PC's internet with the Pi so its first boot can install WireGuard and Headscale without Wi-Fi or a network cable."}</p>
+          {!l.shared && <button className="primary" disabled={busy || !l.up} onClick={() => act(() => api.shareWithPi(l.ifname))}>Share this PC's internet with the Pi</button>}
+          {l.shared && <button disabled={busy} onClick={() => act(() => api.stopSharingWithPi(l.ifname))}>Stop sharing</button>}
+          {!l.up && <p className="muted">The link is not up yet; the Pi may still be booting.</p>}
+        </div>
+      ))}
+      <p className="muted">Sharing uses NetworkManager on this interface only (the Pi gets a 10.42.x.x address and reaches the internet through this PC). It comes back when the same Pi is plugged in again, until you press Stop sharing. If the Pi gets no address, a firewall on this PC may block DHCP; VictorLinux's Pi servers tab opens it for you. If setup had no internet on first boot, the Pi tries again at every boot: unplug and plug the Pi in once after you start sharing.</p>
+      {msg && <p className="error">{msg}</p>}
+    </>
+  );
+}
+
+/** The Finish step: the Pi just made here, or any Pi this PC made a card for earlier. */
+export function PiFinishScreen({ fresh }: { fresh: SavedPi | null }) {
+  const [saved, setSaved] = useState<SavedPi[]>([]);
+  const [pick, setPick] = useState<string | null>(fresh?.hostname ?? null);
+  useEffect(() => { api.listPiServers().then((l) => { setSaved(l); if (!pick && l.length > 0) setPick(l[0].hostname); }).catch(() => {}); }, []);
+  const all = fresh ? [fresh, ...saved.filter((s) => s.hostname !== fresh.hostname)] : saved;
+  const pi = all.find((s) => s.hostname === pick) ?? null;
+  return (
+    <section>
+      {all.length > 1 && <p>Pi: <select value={pick ?? ""} onChange={(e) => setPick(e.target.value)}>{all.map((s) => <option key={s.hostname} value={s.hostname}>{s.hostname}</option>)}</select></p>}
+      {pi ? <PiServerFinish pi={pi} /> : <p>This PC has not made a Pi server card yet. Make one in step 2.</p>}
+      <UsbLinks />
+    </section>
+  );
+}
+
 /** Shown after the card is written: how to finish, and the WireGuard device configs. */
-export function PiServerFinish({ form }: { form: PiServerForm }) {
+export function PiServerFinish({ pi }: { pi: SavedPi }) {
   const [endpoint, setEndpoint] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [configs, setConfigs] = useState<string[]>([]);
   const fetchConfigs = async () => {
     setBusy(true); setMsg("");
-    try { const r = await api.finishPiServer(form.hostname, endpoint); setConfigs(r.configs); setMsg(`Saved in ${r.folder}. Import each file in that device's WireGuard app.`); }
+    try { const r = await api.finishPiServer(pi.hostname, endpoint); setConfigs(r.configs); setMsg(`Saved in ${r.folder}. Import each file in that device's WireGuard app.`); }
     catch (e) { setMsg(String(e)); } finally { setBusy(false); }
   };
   return (
-    <section>
-      <h2>Finish the Pi server</h2>
+    <>
+      <h2>Finish the Pi server {pi.hostname}</h2>
       <ol>
-        <li>Put the card in the Pi, connect it to your network (or by USB cable to this PC) and power it on.</li>
-        <li>Wait a few minutes. The first boot installs and sets up {[form.wireguard && "WireGuard", form.headscale && "Headscale"].filter(Boolean).join(" and ")}.</li>
-        <li>Log in from this PC with <code>ssh -i ~/.local/share/victorious-flash/pi-servers/{form.hostname}/keys/ssh_key {form.username}@{form.hostname}.local</code>.</li>
+        <li>Put the card in the Pi, connect it to your network, or plug it into this PC by USB cable and share this PC's internet with it below, then power it on.</li>
+        <li>Wait a few minutes. The first boot installs and sets up {[pi.wireguard && "WireGuard", pi.headscale_url && "Headscale"].filter(Boolean).join(" and ")}.</li>
+        <li>Log in from this PC with <code>ssh -i ~/.local/share/victorious-flash/pi-servers/{pi.hostname}/keys/ssh_key {pi.username}@{pi.hostname}.local</code>.</li>
         <li>If something failed, put the card back in this PC and read <code>victorious-setup-result.txt</code> on it.</li>
       </ol>
-      {form.wireguard && <>
+      {pi.wireguard && <>
         <h3>WireGuard device configs</h3>
-        <p><input value={endpoint} onChange={(e) => setEndpoint(e.target.value)} placeholder="your public address, e.g. home.example.com" size={40} /> how devices reach the Pi from outside (empty: at home only, {form.hostname}.local)</p>
+        <p><input value={endpoint} onChange={(e) => setEndpoint(e.target.value)} placeholder="your public address, e.g. home.example.com" size={40} /> how devices reach the Pi from outside (empty: at home only, {pi.hostname}.local)</p>
         <button className="primary" disabled={busy} onClick={fetchConfigs}>{busy ? "Asking the Pi…" : "Get the device configs from the Pi"}</button>
         {configs.length > 0 && <ul>{configs.map((c) => <li key={c}><code>{c}</code></li>)}</ul>}
       </>}
-      {form.headscale && <p>Headscale: log in to the Pi, make a user and a pre-auth key with the <code>headscale</code> command (Headscale's own docs show how for its version), then use that key in VictorLinux's Mesh tab or a Tailscale app with {form.hs_url}.</p>}
+      {pi.headscale_url && <p>Headscale: log in to the Pi, make a user and a pre-auth key with the <code>headscale</code> command (Headscale's own docs show how for its version), then use that key in VictorLinux's Mesh tab or a Tailscale app with {pi.headscale_url}.</p>}
       {msg && <p>{msg}</p>}
-    </section>
+    </>
   );
 }

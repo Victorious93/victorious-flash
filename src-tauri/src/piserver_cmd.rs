@@ -1,7 +1,7 @@
 //! Tauri commands for Pi server cards. The card's files are rendered by `flash_core::piserver`;
 //! this file makes the keys, saves them owner-only, fetches the Headscale package, and later fetches
 //! the WireGuard server key from the booted Pi to make the device configs.
-use flash_core::{checksum, piserver};
+use flash_core::{checksum, piserver, usblink};
 use serde::{Deserialize, Serialize};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -165,18 +165,27 @@ pub async fn finish_pi_server(hostname: String, endpoint: String) -> Result<Fini
     let endpoint = if endpoint.trim().is_empty() { format!("{hostname}.local:{port}") }
         else if endpoint.contains(':') { endpoint.trim().to_string() } else { format!("{}:{port}", endpoint.trim()) };
 
-    // The host key was made on this PC and pinned, so a different machine answering is refused.
-    let out = tokio::process::Command::new("ssh")
-        .args(["-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "IdentitiesOnly=yes", "-o", "ConnectTimeout=10"])
-        .arg("-o").arg(format!("UserKnownHostsFile={}", keys.join("known_hosts").display()))
-        .arg("-i").arg(keys.join("ssh_key"))
-        .arg(format!("{user}@{hostname}.local"))
-        .arg("cat /etc/wireguard/server.pub")
-        .output().await.map_err(|e| format!("Could not run ssh: {e}"))?;
-    if !out.status.success() {
-        return Err(format!("Could not reach {hostname}.local yet. Give the Pi a few minutes after its first boot and try again. ({})", String::from_utf8_lossy(&out.stderr).trim()))
+    // The host key was made on this PC and pinned (as <name>.local), so a different machine answering is
+    // refused, also when the Pi is reached by its address on a USB cable.
+    let mut targets = vec![format!("{hostname}.local")];
+    for l in usblink::find_pi_links(Path::new("/sys")) { targets.extend(link_addresses(&l.ifname, &hostname).await); }
+    let mut last_err = String::new();
+    let mut server_pub = None;
+    for t in &targets {
+        let out = tokio::process::Command::new("ssh")
+            .args(["-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "IdentitiesOnly=yes", "-o", "ConnectTimeout=10"])
+            .arg("-o").arg(format!("UserKnownHostsFile={}", keys.join("known_hosts").display()))
+            .arg("-o").arg(format!("HostKeyAlias={hostname}.local"))
+            .arg("-i").arg(keys.join("ssh_key"))
+            .arg(format!("{user}@{t}"))
+            .arg("cat /etc/wireguard/server.pub")
+            .output().await.map_err(|e| format!("Could not run ssh: {e}"))?;
+        if out.status.success() { server_pub = Some(String::from_utf8_lossy(&out.stdout).trim().to_string()); break }
+        last_err = String::from_utf8_lossy(&out.stderr).trim().to_string();
     }
-    let server_pub = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let Some(server_pub) = server_pub else {
+        return Err(format!("Could not reach {hostname}.local yet. Give the Pi a few minutes after its first boot and try again. ({last_err})"))
+    };
     if !piserver::valid_wg_key(&server_pub) { return Err("The Pi did not return a WireGuard key. Its setup may have failed: put the card in this PC and read victorious-setup-result.txt.".into()) }
 
     let mut configs = Vec::new();
@@ -190,4 +199,87 @@ pub async fn finish_pi_server(hostname: String, endpoint: String) -> Result<Fini
         configs.push(path.to_string_lossy().into_owned());
     }
     Ok(Finished { folder: keys.to_string_lossy().into(), configs })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Pi servers saved on this PC, and Pis plugged in by USB cable.
+
+#[derive(Serialize)]
+pub struct SavedPi { pub hostname: String, pub username: String, pub wireguard: bool, pub headscale_url: Option<String> }
+
+/// The Pi servers this PC made cards for (so one can be finished later, also after a restart).
+#[tauri::command]
+pub fn list_pi_servers() -> Vec<SavedPi> {
+    let Ok(dir) = servers_dir() else { return vec![] };
+    let mut out: Vec<(std::time::SystemTime, SavedPi)> = std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|e| {
+        let p = e.path().join("keys").join("server.json");
+        let when = std::fs::metadata(&p).and_then(|m| m.modified()).ok()?;
+        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&p).ok()?).ok()?;
+        let hostname = v["hostname"].as_str()?.to_string();
+        if !piserver::valid_hostname(&hostname) { return None }
+        Some((when, SavedPi { hostname, username: v["username"].as_str()?.to_string(),
+            wireguard: v["wg_addresses"].as_array().map_or(false, |a| !a.is_empty()),
+            headscale_url: v["headscale_url"].as_str().map(String::from) }))
+    }).collect();
+    out.sort_by(|a, b| b.0.cmp(&a.0));
+    out.into_iter().map(|(_, s)| s).collect()
+}
+
+#[derive(Serialize)]
+pub struct LinkStatus { pub ifname: String, pub serial: Option<String>, pub up: bool, pub shared: bool, pub addresses: Vec<String> }
+
+async fn nmcli(args: &[String]) -> Result<String, String> {
+    let out = tokio::process::Command::new("nmcli").args(args).output().await
+        .map_err(|e| format!("Could not run nmcli ({e}). Sharing over USB needs NetworkManager."))?;
+    if out.status.success() { Ok(String::from_utf8_lossy(&out.stdout).into_owned()) }
+    else { Err(format!("nmcli failed: {}", String::from_utf8_lossy(&out.stderr).trim())) }
+}
+
+async fn connection_exists(ifname: &str) -> bool {
+    let name = usblink::connection_name(ifname);
+    nmcli(&["-t".into(), "-f".into(), "NAME".into(), "connection".into(), "show".into()]).await
+        .map_or(false, |o| o.lines().any(|l| l == name))
+}
+
+/// The Pi's address on a shared USB link, from NetworkManager's DHCP leases, then the neighbour table.
+async fn link_addresses(ifname: &str, hostname: &str) -> Vec<String> {
+    let mut a = std::fs::read_to_string(format!("/var/lib/NetworkManager/dnsmasq-{ifname}.leases"))
+        .map(|t| usblink::addresses_from_leases(&t, hostname)).unwrap_or_default();
+    if let Ok(o) = tokio::process::Command::new("ip").args(["-4", "neigh", "show", "dev", ifname]).output().await {
+        for ip in usblink::addresses_from_neigh(&String::from_utf8_lossy(&o.stdout)) { if !a.contains(&ip) { a.push(ip) } }
+    }
+    a.into_iter().map(|ip| ip.to_string()).collect()
+}
+
+/// Raspberry Pis plugged into this PC by USB cable (gadget mode), and whether this PC shares its internet with each.
+#[tauri::command]
+pub async fn pi_usb_links() -> Vec<LinkStatus> {
+    let mut out = Vec::new();
+    for l in usblink::find_pi_links(Path::new("/sys")) {
+        let shared = connection_exists(&l.ifname).await;
+        let addresses = if shared { link_addresses(&l.ifname, "").await } else { vec![] };
+        out.push(LinkStatus { ifname: l.ifname, serial: l.serial, up: l.up, shared, addresses });
+    }
+    out
+}
+
+fn is_pi_link(ifname: &str) -> bool { usblink::find_pi_links(Path::new("/sys")).iter().any(|l| l.ifname == ifname) }
+
+/// Shares this PC's internet with a Pi on a USB cable (a NetworkManager "shared" connection on that
+/// interface only, kept for when the same Pi is plugged in again). Only a Pi's own interface is accepted.
+#[tauri::command]
+pub async fn share_with_pi(ifname: String) -> Result<(), String> {
+    if !is_pi_link(&ifname) { return Err("That is not a Raspberry Pi plugged in by USB cable.".into()) }
+    if !connection_exists(&ifname).await {
+        nmcli(&usblink::nmcli_share_args(&ifname).ok_or("bad interface name")?).await?;
+    }
+    nmcli(&["connection".into(), "up".into(), usblink::connection_name(&ifname)]).await.map(|_| ())
+}
+
+/// Removes the sharing connection this app made for that interface (and nothing else).
+#[tauri::command]
+pub async fn stop_sharing_with_pi(ifname: String) -> Result<(), String> {
+    if !usblink::valid_ifname(&ifname) { return Err("bad interface name".into()) }
+    if !connection_exists(&ifname).await { return Ok(()) }
+    nmcli(&["connection".into(), "delete".into(), usblink::connection_name(&ifname)]).await.map(|_| ())
 }
