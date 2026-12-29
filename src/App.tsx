@@ -20,7 +20,10 @@ export default function App() {
   const [iso, setIso] = useState<DownloadResult | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [pi, setPi] = useState<{ prepared: Prepared; form: PiServerForm } | null>(null);
+  const [preselect, setPreselect] = useState<string | null>(null);
   useEffect(() => { const u = api.onProgress(setProgress); return () => { u.then((f) => f()); }; }, []);
+  // Opened by VictorLinux with --pi-server [--device /dev/sdX]: go straight to the Pi server form.
+  useEffect(() => { api.startupOptions().then((o) => { if (o.pi_server) { setMode("piserver"); setTab("distro"); setPreselect(o.device); } }).catch(() => {}); }, []);
   const targetLabel = { direct: "Install directly", usb: "Flash USB", sd: "Flash SD", piserver: "Flash SD" }[mode];
   return (
     <div className="app">
@@ -49,7 +52,7 @@ export default function App() {
         {tab === "distro" && mode === "piserver" && <PiServer onReady={(r, prepared, form) => { setIso(r); setPi({ prepared, form }); setTab("target"); }} />}
         {tab === "distro" && mode !== "piserver" && <DistroPicker selected={distro} filter={(d) => mode !== "direct" || DIRECT_IDS.includes(d.id)} onSelect={setDistro} onDownloaded={(r) => { setIso(r); setTab("target"); }} />}
         {tab === "target" && mode === "direct" && <DirectInstall distro={distro} iso={iso} onDone={() => setTab("guide")} />}
-        {tab === "target" && mode === "piserver" && <Flasher iso={pi ? iso : null} media="sd" bootFiles={pi?.prepared.boot_files ?? null} onDone={() => setTab("guide")} />}
+        {tab === "target" && mode === "piserver" && <Flasher iso={pi ? iso : null} media="sd" bootFiles={pi?.prepared.boot_files ?? null} preselect={preselect} onDone={() => setTab("guide")} />}
         {tab === "target" && (mode === "usb" || mode === "sd") && <Flasher iso={iso} media={mode} onDone={() => setTab("guide")} />}
         {tab === "guide" && mode === "piserver" && pi && <PiServerFinish form={pi.form} />}
         {tab === "guide" && !(mode === "piserver" && pi) && <Guide />}

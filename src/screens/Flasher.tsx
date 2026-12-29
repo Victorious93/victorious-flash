@@ -1,14 +1,16 @@
 import { useEffect, useState } from "react";
 import { api, DownloadResult, fmtBytes, UsbDevice } from "../api";
 /** Shared USB / SD writer. `media` only filters which removable disks are offered; the pkexec helper re-validates either way. */
-export default function Flasher({ iso, media, onDone, bootFiles = null }: { iso: DownloadResult | null; media: "usb" | "sd"; onDone: () => void; bootFiles?: string | null }) {
+export default function Flasher({ iso, media, onDone, bootFiles = null, preselect = null }: { iso: DownloadResult | null; media: "usb" | "sd"; onDone: () => void; bootFiles?: string | null; preselect?: string | null }) {
   const label = media === "sd" ? "SD card" : "USB drive";
   const [devices, setDevices] = useState<UsbDevice[]>([]);
   const [dev, setDev] = useState<UsbDevice | null>(null);
   const [typed, setTyped] = useState("");
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
-  const refresh = () => api.listDevices().then((ds) => setDevices(ds.filter((d) => d.media === media))).catch((e) => setStatus(String(e)));
+  // A preselected card (from VictorLinux) is only picked if it is in the eligible list; the typed name is still required.
+  const refresh = () => api.listDevices().then((ds) => { const list = ds.filter((d) => d.media === media); setDevices(list);
+    const p = preselect ? list.find((d) => d.path === preselect) : undefined; if (p) setDev((cur) => cur ?? p); }).catch((e) => setStatus(String(e)));
   useEffect(() => { refresh(); setDev(null); }, [media]);
   if (!iso) return <section><h2>Flash {label}</h2><p>Download and verify an image first.</p></section>;
   const confirmed = !!dev && (typed.trim() === dev.name || typed.trim() === dev.path);

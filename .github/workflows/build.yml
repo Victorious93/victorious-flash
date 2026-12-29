@@ -46,6 +46,10 @@ jobs:
             echo "::error::The build must produce both an AppImage and a .deb"
             exit 1
           fi
+          # VictorLinux launches the app as /usr/bin/victorious-flash.
+          dpkg-deb -c "${debs[0]}" > deb-files.txt
+          grep -E '[ ./]usr/bin/victorious-flash$' deb-files.txt || { cat deb-files.txt; echo "::error::the .deb has no /usr/bin/victorious-flash"; exit 1; }
+          rm deb-files.txt
           sha256sum "${appimages[@]}" "${debs[@]}" > SHA256SUMS
           sha256sum --check SHA256SUMS
         shell: bash

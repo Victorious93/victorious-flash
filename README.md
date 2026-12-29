@@ -115,6 +115,8 @@ Mode **Pi server** makes a Raspberry Pi SD card that sets itself up as a **WireG
 4. Put the card in the Pi (Pi 5, 4, 3 or Zero 2 W) and power it on. On first boot it installs WireGuard and/or Headscale, starts them, and writes `victorious-setup-result.txt` to the card's boot partition.
 5. Back in the app, **Get the device configs from the Pi** fetches the Pi's WireGuard public key over SSH and saves one `wg-<device>.conf` per device.
 
+Start it straight in this mode with `victorious-flash --pi-server [--device /dev/sdX]` (VictorLinux's "Set up a Pi server" button and its SD card prompt do this). `--device` only preselects an eligible card; you still type its name.
+
 How it works: Raspberry Pi OS Trixie runs cloud-init from `user-data`, `network-config` and `meta-data` on its FAT boot partition. Victorious Flash writes those files (`flash_core::piserver`) without mounting anything (`flash_core::bootfiles`, only those names, only the first FAT partition). The embedded script `crates/flash-core/pi-server/setup.sh` does the setup.
 
 Keys and secrets:
