@@ -8,3 +8,4 @@ pub mod devices;
 pub mod direct;
 pub mod image;
 pub mod piserver;
+pub mod usblink;

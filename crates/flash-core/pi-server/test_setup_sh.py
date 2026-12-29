@@ -13,8 +13,9 @@ SETUP = os.path.join(HERE, "..", "..", "..", "catalog", "pi-server", "setup.sh")
 SAMPLES = sys.argv.pop(1) if len(sys.argv) > 1 else os.environ["VF_PI_SAMPLES"]
 
 STUBS = {
-    "apt-get": 'echo "apt-get $*" >>"$VF_ROOT/calls"\n',
-    "dpkg": 'echo "dpkg $*" >>"$VF_ROOT/calls"\n',
+    # apt fails like it does with no internet when $VF_ROOT/apt_ok holds 0; dpkg then fails too.
+    "apt-get": 'echo "apt-get $*" >>"$VF_ROOT/calls"\n[ "$(cat "$VF_ROOT/apt_ok")" = 1 ]\n',
+    "dpkg": 'echo "dpkg $*" >>"$VF_ROOT/calls"\n[ "$(cat "$VF_ROOT/apt_ok")" = 1 ]\n',
     "systemctl": 'echo "systemctl $*" >>"$VF_ROOT/calls"\n',
     "sysctl": 'echo "sysctl $*" >>"$VF_ROOT/calls"\n',
     "nft": 'echo "nft $*" >>"$VF_ROOT/calls"\n',
@@ -25,7 +26,11 @@ STUBS = {
 
 
 class SetupSh(unittest.TestCase):
-    def run_setup(self, deb_ok=True):
+    def run_setup(self, deb_ok=True, apt_ok=True, root=None):
+        if root is not None:  # a later boot on the same Pi
+            e = dict(os.environ, VF_ROOT=root, VF_APT_TRIES="2", PATH=f"{root}/stubs:{os.environ['PATH']}")
+            open(f"{root}/apt_ok", "w").write("1" if apt_ok else "0")
+            return root, subprocess.run(["bash", SETUP], env=e, capture_output=True, text=True)
         root = tempfile.mkdtemp()
         os.makedirs(f"{root}/etc/victorious-pi"); os.makedirs(f"{root}/var/log"); os.makedirs(f"{root}/etc/sysctl.d")
         os.makedirs(f"{root}/etc/headscale"); os.makedirs(f"{root}/boot/firmware/victorious")
@@ -42,7 +47,8 @@ class SetupSh(unittest.TestCase):
         bin_ = f"{root}/stubs"; os.makedirs(bin_)
         for name, body in STUBS.items():
             p = f"{bin_}/{name}"; open(p, "w").write("#!/bin/bash\n" + body); os.chmod(p, 0o755)
-        e = dict(os.environ, VF_ROOT=root, PATH=f"{bin_}:{os.environ['PATH']}")
+        open(f"{root}/apt_ok", "w").write("1" if apt_ok else "0")
+        e = dict(os.environ, VF_ROOT=root, VF_APT_TRIES="2", PATH=f"{bin_}:{os.environ['PATH']}")
         r = subprocess.run(["bash", SETUP], env=e, capture_output=True, text=True)
         return root, r
 
@@ -81,6 +87,28 @@ class SetupSh(unittest.TestCase):
         self.assertIn("OK: WireGuard", result)
         self.assertNotIn("systemctl enable --now headscale", open(f"{root}/calls").read())
         self.check_wiped(root)  # secrets are wiped even when a part failed
+
+    def test_no_internet_waits_and_retries_at_next_boot(self):
+        root, r = self.run_setup(apt_ok=False)
+        self.assertNotEqual(r.returncode, 0)
+        result = open(f"{root}/boot/firmware/victorious-setup-result.txt").read()
+        self.assertIn("WAITING: WireGuard (no internet yet", result)
+        self.assertNotIn("FAILED", result)
+        self.assertTrue(os.path.exists(f"{root}/etc/victorious-pi/retry"))
+        unit = open(f"{root}/etc/systemd/system/victorious-pi-setup.service").read()
+        self.assertIn("ExecStart=/usr/local/sbin/victorious-pi-setup", unit)
+        self.assertIn("ConditionPathExists=/etc/victorious-pi/retry", unit)
+        self.assertIn("systemctl enable victorious-pi-setup.service", open(f"{root}/calls").read())
+        self.check_wiped(root)  # secrets leave the card on the first boot even without internet
+        # Next boot, with internet (the PC now shares its connection over the USB cable).
+        root, r = self.run_setup(root=root)
+        self.assertEqual(r.returncode, 0, open(f"{root}/var/log/victorious-pi-setup.log").read())
+        result = open(f"{root}/boot/firmware/victorious-setup-result.txt").read()
+        self.assertIn("OK: WireGuard VPN on UDP port 51820", result)
+        self.assertIn("OK: Headscale", result)
+        self.assertFalse(os.path.exists(f"{root}/etc/victorious-pi/retry"))
+        self.assertFalse(os.path.exists(f"{root}/etc/systemd/system/victorious-pi-setup.service"))
+        self.assertIn("systemctl disable victorious-pi-setup.service", open(f"{root}/calls").read())
 
     def check_wiped(self, root):
         for f in ("user-data", "network-config"):

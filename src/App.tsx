@@ -4,7 +4,7 @@ import DistroPicker from "./screens/DistroPicker";
 import Flasher from "./screens/Flasher";
 import DirectInstall from "./screens/DirectInstall";
 import Guide from "./screens/Guide";
-import PiServer, { PiServerFinish } from "./screens/PiServer";
+import PiServer, { PiFinishScreen } from "./screens/PiServer";
 
 const MODES: { id: Mode; title: string; body: string }[] = [
   { id: "direct", title: "Direct install", body: "Boot the ISO straight from this computer's disk via GRUB. No stick needed (Ubuntu, Mint)." },
@@ -22,8 +22,9 @@ export default function App() {
   const [pi, setPi] = useState<{ prepared: Prepared; form: PiServerForm } | null>(null);
   const [preselect, setPreselect] = useState<string | null>(null);
   useEffect(() => { const u = api.onProgress(setProgress); return () => { u.then((f) => f()); }; }, []);
-  // Opened by VictorLinux with --pi-server [--device /dev/sdX]: go straight to the Pi server form.
-  useEffect(() => { api.startupOptions().then((o) => { if (o.pi_server) { setMode("piserver"); setTab("distro"); setPreselect(o.device); } }).catch(() => {}); }, []);
+  // Opened by VictorLinux with --pi-server [--device /dev/sdX] [--finish]: go straight to the Pi server form,
+  // or to finishing a Pi (one plugged in by USB cable, say).
+  useEffect(() => { api.startupOptions().then((o) => { if (o.pi_server) { setMode("piserver"); setTab(o.finish ? "guide" : "distro"); setPreselect(o.device); } }).catch(() => {}); }, []);
   const targetLabel = { direct: "Install directly", usb: "Flash USB", sd: "Flash SD", piserver: "Flash SD" }[mode];
   return (
     <div className="app">
@@ -54,8 +55,8 @@ export default function App() {
         {tab === "target" && mode === "direct" && <DirectInstall distro={distro} iso={iso} onDone={() => setTab("guide")} />}
         {tab === "target" && mode === "piserver" && <Flasher iso={pi ? iso : null} media="sd" bootFiles={pi?.prepared.boot_files ?? null} preselect={preselect} onDone={() => setTab("guide")} />}
         {tab === "target" && (mode === "usb" || mode === "sd") && <Flasher iso={iso} media={mode} onDone={() => setTab("guide")} />}
-        {tab === "guide" && mode === "piserver" && pi && <PiServerFinish form={pi.form} />}
-        {tab === "guide" && !(mode === "piserver" && pi) && <Guide />}
+        {tab === "guide" && mode === "piserver" && <PiFinishScreen fresh={pi ? { hostname: pi.form.hostname, username: pi.form.username, wireguard: pi.form.wireguard, headscale_url: pi.form.headscale ? pi.form.hs_url : null } : null} />}
+        {tab === "guide" && mode !== "piserver" && <Guide />}
       </main>
     </div>
   );
