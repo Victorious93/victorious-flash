@@ -15,6 +15,7 @@ export const api = {
   download: (id: string) => invoke<DownloadResult>("download_iso", { id }),
   flash: (iso: string, device: string, typedConfirmation: string, sha256: string, bootFiles: string | null = null) =>
     invoke<string>("flash", { iso, device, typedConfirmation, sha256, bootFiles }),
+  startupOptions: () => invoke<{ pi_server: boolean; device: string | null }>("startup_options"),
   preparePiServer: (form: PiServerForm) => invoke<Prepared>("prepare_pi_server", { form }),
   finishPiServer: (hostname: string, endpoint: string) => invoke<Finished>("finish_pi_server", { hostname, endpoint }),
   directEntry: (id: string, isoPath: string) => invoke<string>("direct_entry", { id, isoPath }),
