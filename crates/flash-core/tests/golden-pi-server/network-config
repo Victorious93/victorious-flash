@@ -1,0 +1,11 @@
+network:
+  version: 2
+  wifis:
+    renderer: NetworkManager
+    wlan0:
+      dhcp4: true
+      optional: true
+      regulatory-domain: "US"
+      access-points:
+        "Home \"Net\": #1":
+          password: "pa'ss: \"word\" #x"

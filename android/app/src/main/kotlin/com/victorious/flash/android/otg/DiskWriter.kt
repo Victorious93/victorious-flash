@@ -83,6 +83,49 @@ class DiskWriter(private val dev: BlockDevice, private val chunk: Int = Chunker.
         return if (back == written) Result.Verified(back, imageBytes) else Result.VerifyMismatch(written, back)
     }
 
+    /**
+     * Like [run], for an `.img.xz` file. The vendor's SHA-256 is of the compressed file, so that is checked before
+     * anything is written and again while streaming. [imageBytes] is the decompressed size (from the xz index, see
+     * [XzImage.uncompressedSize]); the stream must decompress to exactly that many bytes. The read-back is compared
+     * with the SHA-256 of the decompressed bytes that were written.
+     */
+    fun runXz(open: () -> InputStream, compressedBytes: Long, imageBytes: Long, expectedSha: String, cancelled: () -> Boolean = { false }, progress: (Progress) -> Unit = {}): Result {
+        ensureFits(imageBytes)?.let { return it }
+        val expected = expectedSha.trim().lowercase()
+        val pre = hashStream(open(), compressedBytes, cancelled) { progress(Progress(Phase.HASHING, it, compressedBytes)) }
+        if (pre != expected) return Result.SourceMismatch(expected, pre)
+
+        val outer = MessageDigest.getInstance("SHA-256")
+        val md = MessageDigest.getInstance("SHA-256")
+        val buf = ByteArray(chunk)
+        var done = 0L
+        java.security.DigestInputStream(open(), outer).use { raw ->
+            org.tukaani.xz.XZInputStream(java.io.BufferedInputStream(raw, 1 shl 16)).use { input ->
+                for (c in Chunker.plan(imageBytes, dev.blockSize, chunk)) {
+                    if (cancelled()) throw WriteCancelled()
+                    readFully(input, buf, c.dataBytes)
+                    md.update(buf, 0, c.dataBytes)
+                    val padded = c.blocks * dev.blockSize
+                    if (padded > c.dataBytes) buf.fill(0, c.dataBytes, padded)
+                    dev.write(c.lba, c.blocks, buf, 0)
+                    done += c.dataBytes
+                    progress(Progress(Phase.WRITING, done, imageBytes))
+                }
+                if (input.read() >= 0) throw IOException("The image is bigger than its xz index says.")
+                // Drain anything after the xz stream (before closing it closes the file) so the outer hash covers the whole file.
+                val tail = ByteArray(1 shl 16)
+                while (raw.read(tail) >= 0) Unit
+            }
+        }
+        val outerSha = outer.digest().hex()
+        if (outerSha != expected) return Result.SourceMismatch(expected, outerSha)
+        val written = md.digest().hex()
+        progress(Progress(Phase.SYNCING, imageBytes, imageBytes))
+        dev.sync()
+        val back = readBackSha(imageBytes, cancelled) { progress(Progress(Phase.VERIFYING, it, imageBytes)) }
+        return if (back == written) Result.Verified(back, imageBytes) else Result.VerifyMismatch(written, back)
+    }
+
     /** SHA-256 of the first [imageBytes] bytes on the device (padding in the last block is excluded). */
     fun readBackSha(imageBytes: Long, cancelled: () -> Boolean = { false }, progress: (Long) -> Unit = {}): String {
         val md = MessageDigest.getInstance("SHA-256")
@@ -115,6 +158,16 @@ class DiskWriter(private val dev: BlockDevice, private val chunk: Int = Chunker.
     private fun readFully(input: InputStream, buf: ByteArray, len: Int) {
         var o = 0
         while (o < len) { val n = input.read(buf, o, len - o); if (n < 0) throw IOException("source ended early"); o += n }
+    }
+}
+
+/** Facts about an `.img.xz` file. */
+object XzImage {
+    fun isXz(name: String) = name.lowercase().endsWith(".xz")
+
+    /** The decompressed size, read from the xz index (no decompression). */
+    fun uncompressedSize(f: java.io.File): Long = org.tukaani.xz.SeekableFileInputStream(f).use { s ->
+        org.tukaani.xz.SeekableXZInputStream(s).use { it.length() }
     }
 }
 

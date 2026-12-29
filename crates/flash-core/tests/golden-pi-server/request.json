@@ -1,0 +1,43 @@
+{
+  "client_config": "[Interface]\nPrivateKey = AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=\nAddress = 10.66.0.2/32\n\n[Peer]\nPublicKey = V9tLNZ8jrl4Ubk4lEgVnBHIlBjSMFQwUdT0Mkz0E1CE=\nAllowedIPs = 0.0.0.0/0\nEndpoint = vpn.example.com:51820\nPersistentKeepalive = 25\n",
+  "client_config_server_public": "V9tLNZ8jrl4Ubk4lEgVnBHIlBjSMFQwUdT0Mkz0E1CE=",
+  "instance_id": "0123456789abcdef",
+  "request": {
+    "headscale": {
+      "deb_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "port": 8080,
+      "server_url": "https://hs.example.com"
+    },
+    "host_key_private": "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\nQyNTUxOQAAACCKiOPddAnxlf1S2y08ul1yymcJvx2UEhvzdIgBtA9vXAAAAJAAAAAAAAAA\nAAAAAAtzc2gtZWQyNTUxOQAAACCKiOPddAnxlf1S2y08ul1yymcJvx2UEhvzdIgBtA9vXA\nAAAEABAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAYqI4910CfGV/VLbLTy6XXLK\nZwm/HZQSG/N0iAG0D29cAAAAC3BpLXZwbiBob3N0AQI=\n-----END OPENSSH PRIVATE KEY-----\n",
+    "host_key_public": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29c pi-vpn host",
+    "hostname": "pi-vpn",
+    "ssh_authorized_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIE5dw6ofRdfVqNUZsNMfszLjYqRtO43ol32D1uPybOU victorious-flash",
+    "timezone": "America/New_York",
+    "usb_gadget": true,
+    "username": "victor",
+    "wifi": {
+      "country": "US",
+      "password": "pa'ss: \"word\" #x",
+      "ssid": "Home \"Net\": #1"
+    },
+    "wireguard": {
+      "clients": [
+        {
+          "name": "phone",
+          "public_key": "Xf7dO2vUf2+ijuFdlp1bsOpTd01Ii9r53xxuASSz7yI="
+        },
+        {
+          "name": "laptop",
+          "public_key": "rAGyIJ6GNU+4UyN7XeD0+rE8f8v0M6YcAZNpYX/s8Qs="
+        }
+      ],
+      "port": 51820
+    }
+  },
+  "ssh_comment": "victorious-flash@pi-vpn",
+  "ssh_public": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIE5dw6ofRdfVqNUZsNMfszLjYqRtO43ol32D1uPybOU victorious-flash@pi-vpn",
+  "ssh_seed_hex": "0202020202020202020202020202020202020202020202020202020202020202",
+  "wg_private": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=",
+  "wg_public": "Xf7dO2vUf2+ijuFdlp1bsOpTd01Ii9r53xxuASSz7yI=",
+  "wg_seed_hex": "0303030303030303030303030303030303030303030303030303030303030303"
+}

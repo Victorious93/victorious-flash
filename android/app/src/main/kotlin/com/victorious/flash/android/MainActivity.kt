@@ -123,21 +123,22 @@ private fun Screen(vm: MainViewModel) {
 
         Card("2. Choose the image") {
             Text("Catalog (boot-tested type):", fontSize = 13.sp)
-            ui.catalog.forEach { e ->
+            (if (ui.mode == Mode.OTG) ui.catalog + ui.piCatalog else ui.catalog).forEach { e ->
                 Row(Modifier.fillMaxWidth().selectable(ui.selected?.id == e.id) { vm.select(e) }.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(ui.selected?.id == e.id, { vm.select(e) })
-                    Text("${e.name} ${e.version}  [${e.gadget.joinToString { it.wire }}]")
+                    Text(if (e.gadget.isEmpty()) "${e.name} ${e.version}  [SD card, Pi server]" else "${e.name} ${e.version}  [${e.gadget.joinToString { it.wire }}]")
                 }
             }
             ui.selected?.let { Text("Download ${it.isoFilename} from ${it.isoUrl} on any device, then pick it below.", fontSize = 13.sp) }
             OutlinedTextField(ui.expectedSha, vm::setManualSha, label = { Text("Expected SHA-256") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             if (ui.expectedSource.isNotEmpty()) Text("Hash source: ${ui.expectedSource}", fontSize = 12.sp)
-            Button(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !ui.image.importing && !svc.exposed && !srv.running) { Text("Pick ISO/IMG…") }
+            Button(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !ui.image.importing && !svc.exposed && !srv.running) { Text(if (ui.mode == Mode.OTG) "Pick ISO/IMG/IMG.XZ…" else "Pick ISO/IMG…") }
             if (ui.image.importing) Text("Copying + hashing ${ui.image.displayName}: ${ui.image.progress shr 20} MiB")
             ui.image.sha256?.let {
                 Text("${ui.image.displayName} · ${ui.image.bytes shr 20} MiB", fontSize = 13.sp)
                 Text("SHA-256 $it", fontSize = 11.sp)
                 Check(ui.verified, if (ui.verified) "Matches expected hash" else "Does NOT match (or no expected hash). Sharing is blocked.")
+                if (ui.image.compressed) Text("Compressed image: ${ui.image.uncompressedBytes shr 20} MiB once written. It can only be written to a stick or SD card over OTG.", fontSize = 13.sp)
             }
         }
 
@@ -150,7 +151,7 @@ private fun Screen(vm: MainViewModel) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 RadioButton(ui.cdrom, { vm.setCdrom(true) }); Text("CD-ROM (ISO-only images)")
             }
-            val ready = ui.caps?.gadgetModeUsable == true && ui.verified && ui.image.file != null && !svc.busy
+            val ready = ui.caps?.gadgetModeUsable == true && ui.verified && ui.image.file != null && !ui.image.compressed && !svc.busy
             if (!svc.exposed) {
                 Button(onClick = { confirm = true }, enabled = ready, colors = ButtonDefaults.buttonColors(containerColor = Danger)) { Text("Expose image") }
             } else {
@@ -181,7 +182,7 @@ private fun NoRootCards(ui: UiState, srv: ServeService.State, act: MainActivity)
         Step(1, "Connect the phone to the PC with a USB data cable.")
         Step(2, "On the phone: Settings → Network & internet → Hotspot & tethering → turn on USB tethering. (Name varies: \"Mobile Hotspot and Tethering\" on Samsung.) Mobile data can stay off.")
         Step(3, "Come back here and press Start server. The app shows the exact URL to type.")
-        val ready = ui.verified && ui.image.file != null
+        val ready = ui.verified && ui.image.file != null && !ui.image.compressed
         if (!srv.running) {
             Button(onClick = { ui.image.file?.let { act.serve(it.path, ui.selected?.takeIf { ui.expectedSource != "entered by you" }?.isoUrl) } }, enabled = ready) { Text("Start server") }
             if (!ready) Text("Verify an image in step 2 first.", fontSize = 13.sp)

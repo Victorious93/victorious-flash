@@ -36,14 +36,15 @@ private fun OtgCard(title: String, content: @Composable ColumnScope.() -> Unit) 
 }
 
 @Composable
-fun OtgCards(ui: UiState, vm: OtgViewModel = viewModel()) {
+fun OtgCards(ui: UiState, vm: OtgViewModel = viewModel(), piVm: com.victorious.flash.android.piserver.PiServerViewModel = viewModel()) {
     val o by vm.ui.collectAsStateWithLifecycle()
+    val pi by piVm.ui.collectAsStateWithLifecycle()
     val w by UsbWriteService.state.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
     var danger by remember { mutableStateOf(false) }
 
-    OtgCard("3. Plug in the USB stick (OTG)") {
-        Text("Connect a USB flash drive through an OTG adapter. Only drives attached to this phone are listed.", fontSize = 13.sp)
+    OtgCard("3. Plug in the USB stick or SD card (OTG)") {
+        Text("Connect a USB flash drive, or an SD card in a USB card reader, through an OTG adapter. Only drives attached to this phone are listed.", fontSize = 13.sp)
         if (o.devices.isEmpty()) Text("No USB drive detected.", color = Electric)
         o.devices.forEach { (name, label) ->
             Row(Modifier.fillMaxWidth().selectable(o.selected == name, enabled = !w.running) { vm.select(name) }.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -55,15 +56,20 @@ fun OtgCards(ui: UiState, vm: OtgViewModel = viewModel()) {
         o.info?.let {
             Text("${it.vendor} ${it.product}".trim().ifEmpty { it.label }, fontWeight = FontWeight.Bold)
             Text("Capacity ${humanBytes(it.bytes)} · ${it.blockSize}-byte blocks", fontSize = 13.sp)
-            if (ui.image.bytes > 0 && ui.image.bytes > it.bytes) Text("Too small: image is ${humanBytes(ui.image.bytes)}. Use a bigger stick.", color = Danger, fontWeight = FontWeight.Bold)
+            if (ui.image.writeBytes > 0 && ui.image.writeBytes > it.bytes) Text("Too small: image is ${humanBytes(ui.image.writeBytes)}. Use a bigger stick.", color = Danger, fontWeight = FontWeight.Bold)
         }
         if (o.error.isNotEmpty()) Text(o.error, color = Danger)
     }
 
+    val imageIsPi = ui.image.compressed && ui.image.displayName.contains("raspios", ignoreCase = true)
+    PiServerSetupCard(pi, piVm, imageIsPi, w.running)
+
     OtgCard("4. Write to USB stick") {
         val info = o.info
-        val fits = info != null && ui.image.bytes in 1..info.bytes
-        val ready = ui.verified && ui.image.file != null && fits && !w.running
+        val fits = info != null && ui.image.writeBytes in 1..info.bytes
+        val piWaiting = pi.enabled && pi.prepared == null
+        val ready = ui.verified && ui.image.file != null && fits && !w.running && !piWaiting && pi.busy.isEmpty()
+        if (piWaiting) Text("Prepare the Pi server setup files first, or turn Pi server setup off.", fontSize = 13.sp)
         if (!ui.verified) Text("Verify an image's SHA-256 in step 2 first.", fontSize = 13.sp)
         if (!w.running) Button(onClick = { danger = true }, enabled = ready, colors = ButtonDefaults.buttonColors(containerColor = Danger, contentColor = Color.White)) { Text("Write to USB stick…") }
         if (w.running || w.phase.isNotEmpty() && w.outcome == UsbWriteService.Outcome.NONE) {
@@ -81,13 +87,17 @@ fun OtgCards(ui: UiState, vm: OtgViewModel = viewModel()) {
         if (w.message.isNotEmpty() && !w.running) Text(w.message, color = if (w.outcome == UsbWriteService.Outcome.VERIFIED) Electric else Danger)
     }
 
+    PiServerFinishCard(pi, piVm, o.info?.deviceName, w.running)
+
     val info = o.info
     if (danger && info != null) DangerScreen(info, ui.image.displayName, onCancel = { danger = false }) {
         danger = false
         UsbWriteService.reset()
-        ctx.startForegroundService(Intent(ctx, UsbWriteService::class.java).setAction(UsbWriteService.ACTION_WRITE)
+        val i = Intent(ctx, UsbWriteService::class.java).setAction(UsbWriteService.ACTION_WRITE)
             .putExtra(UsbWriteService.EXTRA_DEVICE, info.deviceName).putExtra(UsbWriteService.EXTRA_PATH, ui.image.file?.path)
-            .putExtra(UsbWriteService.EXTRA_SHA, ui.expectedSha).putExtra(UsbWriteService.EXTRA_CONFIRMED_BYTES, info.bytes))
+            .putExtra(UsbWriteService.EXTRA_SHA, ui.expectedSha).putExtra(UsbWriteService.EXTRA_CONFIRMED_BYTES, info.bytes)
+        piVm.cardDir()?.let { i.putExtra(UsbWriteService.EXTRA_CARD_DIR, it) }
+        ctx.startForegroundService(i)
     }
 }
 

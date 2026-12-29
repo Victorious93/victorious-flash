@@ -32,7 +32,13 @@ data class ImageState(
     val sha256: String? = null,
     val progress: Long = 0,
     val importing: Boolean = false,
-)
+    /** For an `.img.xz`: the decompressed size from its xz index (what is written). 0 for a plain image. */
+    val uncompressedBytes: Long = 0,
+) {
+    val compressed: Boolean get() = uncompressedBytes > 0
+    /** How many bytes end up on the stick or card. */
+    val writeBytes: Long get() = if (compressed) uncompressedBytes else bytes
+}
 
 enum class Mode { ROOTED, NO_ROOT, OTG }
 
@@ -43,6 +49,8 @@ data class UiState(
     val caps: Capabilities? = null,
     val hasBackup: Boolean = false,
     val catalog: List<CatalogEntry> = emptyList(),
+    /** Raspberry Pi OS images for OTG writing (Pi server cards). */
+    val piCatalog: List<CatalogEntry> = emptyList(),
     val selected: CatalogEntry? = null,
     val expectedSha: String = "",
     val expectedSource: String = "",
@@ -60,7 +68,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     init {
         // Publish the verified image (only when the hash matches) so fleet actions can use it, and nothing else.
         viewModelScope.launch {
-            ui.map { u -> Triple(u.image.file.takeIf { u.verified }, u.image.sha256.takeIf { u.verified }, u.image.displayName) }.distinctUntilChanged()
+            // A compressed (.img.xz) image can only be written over OTG, so it is never offered to fleet actions.
+            ui.map { u -> val ok = u.verified && !u.image.compressed; Triple(u.image.file.takeIf { ok }, u.image.sha256.takeIf { ok }, u.image.displayName) }.distinctUntilChanged()
                 .collect { (f, sha, name) -> com.victorious.flash.android.remote.VerifiedImageStore.save(app, f, sha, name) }
         }
         // Auto-detect: if an su binary exists, default to rooted mode and run the full probe (may show the
@@ -70,7 +79,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (su) probe()
         viewModelScope.launch(Dispatchers.IO) {
             val json = app.assets.open("distros.json").bufferedReader().readText()
-            _ui.value = _ui.value.copy(catalog = runCatching { Catalog.parseGadgetEntries(json) }.getOrDefault(emptyList()))
+            _ui.value = _ui.value.copy(catalog = runCatching { Catalog.parseGadgetEntries(json) }.getOrDefault(emptyList()),
+                piCatalog = runCatching { Catalog.parsePiImages(json) }.getOrDefault(emptyList()))
         }
     }
 
@@ -114,9 +124,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val name = ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst()) c.getString(0) else null
         } ?: "image.iso"
-        val ext = name.substringAfterLast('.', "").lowercase()
-        if (ext !in setOf("iso", "img")) {
-            _ui.value = _ui.value.copy(error = "Pick an .iso or .img file. Compressed images (.xz, .zip) must be decompressed first.")
+        val lower = name.lowercase()
+        val ext = if (lower.endsWith(".img.xz")) "img.xz" else lower.substringAfterLast('.', "")
+        if (ext !in setOf("iso", "img", "img.xz")) {
+            _ui.value = _ui.value.copy(error = "Pick an .iso, .img or .img.xz file. Other compressed images (.zip, .gz) must be decompressed first.")
             return@launch
         }
         val dir = GadgetService.imagesDir(ctx)
@@ -128,7 +139,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 dest.outputStream().use { out -> ImageVerifier.copyAndHash(input, out) { p -> if (p % (64L shl 20) < (1 shl 20)) _ui.value = _ui.value.copy(image = _ui.value.image.copy(progress = p)) } }
             }
             dest.setReadOnly()
-            _ui.value = _ui.value.copy(image = ImageState(dest, name, n, sha, n, false))
+            val unpacked = if (ext == "img.xz") runCatching { com.victorious.flash.android.otg.XzImage.uncompressedSize(dest) }
+                .getOrElse { throw java.io.IOException("this .img.xz file is damaged or not an xz image") } else 0L
+            _ui.value = _ui.value.copy(image = ImageState(dest, name, n, sha, n, false, unpacked))
         } catch (e: Exception) {
             dest.delete()
             _ui.value = _ui.value.copy(image = ImageState(), error = "Import failed: ${e.message}")

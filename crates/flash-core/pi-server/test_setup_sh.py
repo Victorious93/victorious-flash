@@ -9,6 +9,7 @@ import hashlib, os, stat, subprocess, sys, tempfile, unittest
 import yaml
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+SETUP = os.path.join(HERE, "..", "..", "..", "catalog", "pi-server", "setup.sh")
 SAMPLES = sys.argv.pop(1) if len(sys.argv) > 1 else os.environ["VF_PI_SAMPLES"]
 
 STUBS = {
@@ -42,7 +43,7 @@ class SetupSh(unittest.TestCase):
         for name, body in STUBS.items():
             p = f"{bin_}/{name}"; open(p, "w").write("#!/bin/bash\n" + body); os.chmod(p, 0o755)
         e = dict(os.environ, VF_ROOT=root, PATH=f"{bin_}:{os.environ['PATH']}")
-        r = subprocess.run(["bash", f"{HERE}/setup.sh"], env=e, capture_output=True, text=True)
+        r = subprocess.run(["bash", SETUP], env=e, capture_output=True, text=True)
         return root, r
 
     def test_wireguard_and_headscale(self):

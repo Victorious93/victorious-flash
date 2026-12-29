@@ -41,4 +41,20 @@ object Catalog {
         }
         return out
     }
+
+    /** Raspberry Pi OS images (`.img.xz`) that a Pi server card can be made from, with their pinned SHA-256. */
+    fun parsePiImages(json: String): List<CatalogEntry> {
+        val arr = JSONArray(json)
+        val out = mutableListOf<CatalogEntry>()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            if (o.optString("kind") != "raspberry-pi-os" || o.optString("image_format") != "img-xz") continue
+            val url = o.getString("iso_url"); val sums = o.getString("checksum_url")
+            val sha = if (o.isNull("sha256")) null else o.optString("sha256").takeIf { it.length == 64 }
+            if (!url.startsWith("https://") || !sums.startsWith("https://") || sha == null) continue
+            out += CatalogEntry(o.getString("id"), o.getString("name"), o.optString("version"), o.optString("description"),
+                url, sums, o.getString("iso_filename"), sha, emptySet())
+        }
+        return out
+    }
 }

@@ -117,7 +117,7 @@ Mode **Pi server** makes a Raspberry Pi SD card that sets itself up as a **WireG
 
 Start it straight in this mode with `victorious-flash --pi-server [--device /dev/sdX]` (VictorLinux's "Set up a Pi server" button and its SD card prompt do this). `--device` only preselects an eligible card; you still type its name.
 
-How it works: Raspberry Pi OS Trixie runs cloud-init from `user-data`, `network-config` and `meta-data` on its FAT boot partition. Victorious Flash writes those files (`flash_core::piserver`) without mounting anything (`flash_core::bootfiles`, only those names, only the first FAT partition). The embedded script `crates/flash-core/pi-server/setup.sh` does the setup.
+How it works: Raspberry Pi OS Trixie runs cloud-init from `user-data`, `network-config` and `meta-data` on its FAT boot partition. Victorious Flash writes those files (`flash_core::piserver`) without mounting anything (`flash_core::bootfiles`, only those names, only the first FAT partition). The embedded script `catalog/pi-server/setup.sh` (shared with the Android app) does the setup.
 
 Keys and secrets:
 - The **WireGuard server key is made on the Pi** and never leaves it. Only its public key is copied back.
@@ -130,7 +130,9 @@ Limits:
 - Headscale from outside your home needs your own domain with HTTPS in front of it. At home, `http://<name>.local:8080` works for Tailscale apps on the same network. [Likely]
 - Headscale is installed from the project's GitHub release package for version `HEADSCALE_VERSION` in `crates/flash-core/src/piserver.rs`, checked against the release's `checksums.txt` on this PC and again on the Pi. It is not signature-checked.
 - First boot needs internet to install WireGuard from Debian's archive.
-- Not built yet: the VictorLinux button, flashing from the Android app over OTG, and finishing setup over the USB cable. Those come later.
+- Not built yet: finishing setup over the USB cable. That comes next.
+
+**From the Android app (no root, over OTG):** in *Write to USB stick*, pick Raspberry Pi OS Lite (`.img.xz`, its SHA-256 is pinned in the catalog), plug an SD card reader into the phone, turn on **Pi server setup**, fill in the same form and tap **Prepare setup files**. The phone unpacks the image while writing, reads it back, then adds the same three setup files (and the Headscale package) to the boot partition with its own FAT writer and reads them back. Every key is made on the phone (BouncyCastle) and kept in the app's no-backup storage; the WireGuard server key is still made on the Pi. After the Pi's first boot, plug the card into the phone again and use **Finish a Pi server**: the phone reads the Pi's WireGuard public key from the card and shows each device's config as a QR code. The phone's renderer must match the desktop's byte for byte: `PiServerFilesTest` checks both against `crates/flash-core/tests/golden-pi-server/` (regenerate with `VF_UPDATE_GOLDEN=1 cargo test -p flash-core golden`). The phone checks the image's SHA-256 only, not Raspberry Pi's signature (the weekly online job checks that signature against the same pinned hash). [Certain] tested in CI against FAT16/FAT32 images made by `mkfs.fat` and checked with `fsck.fat` and mtools, and against the real Pi OS Lite image. [Guessing] not yet run on a real phone or Pi.
 
 Tests: `cargo test -p flash-core` (rendering, input checks, key formats, writing into a synthetic FAT boot partition and reading it back); CI also validates the files with `cloud-init schema`, runs `shellcheck`, and runs `setup.sh` against a fake root with stub commands (`pi-server/test_setup_sh.py`). The online job checks that the pinned Headscale package exists, matches its checksum and has the config keys the script edits.
 
