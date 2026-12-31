@@ -4,10 +4,123 @@ on:
   pull_request:
   workflow_dispatch:
 jobs:
-  build:
+  # The RustDesk server for a Pi Zero / Pi 1 (ARMv6). Upstream only publishes ARMv7 and up for 32-bit, which crashes
+  # on these boards, so it is built here from the unmodified upstream source of the same release (AGPL-3.0).
+  pi-rustdesk:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          repository: rustdesk/rustdesk-server
+          ref: 73523b31cfd25d77dee862e6fc9f5e1fb5e485ef   # release 1.1.16
+          submodules: recursive
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: out
+          key: pi-rustdesk-armv6-73523b31-2
+      - uses: dtolnay/rust-toolchain@1.90
+        if: steps.cache.outputs.cache-hit != 'true'
+      - name: Build static ARMv6 binaries
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          CARGO_PROFILE_RELEASE_STRIP: "false"   # keep names for the instruction check below, strip afterwards
+        run: |
+          cargo install cross --version 0.2.5 --locked
+          cross build --release --locked --target arm-unknown-linux-musleabihf
+          mkdir -p out
+          for b in hbbs hbbr rustdesk-utils; do cp "target/arm-unknown-linux-musleabihf/release/$b" out/; done
+      # Emulation only proves the paths it runs. This reads every instruction: nothing newer than ARMv6 may appear
+      # outside functions that are only picked when the processor reports support for them (NEON / ARMv7 / ARMv8).
+      - name: No ARMv7 instructions on any path a Pi Zero can take
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq binutils-arm-linux-gnueabihf
+          cat > scan.py <<'PY'
+          import re, sys
+          # ldrex[bhd]/strex[bhd] are not listed: they are ARMv6K, which the ARM1176 has.
+          NEWER = re.compile(r"^(movw|movt|ubfx|sbfx|udiv|sdiv|dmb|dsb|isb|bfi|bfc|mls|rbit)(\.w)?$|^(vld[1-4]|vst[1-4])\.")
+          # ring (0.17) picks these at run time from the chip's feature flags (getauxval), and an ARM1176 reports none:
+          # "._xxx" x25519 NEON labels, the bsaes/vpaes NEON AES, the ARMv8 AES and the carry-less multiply code.
+          GATED = re.compile(r"neon|v7|v8|^\._|^_(bsaes|vpaes)_|^ring_core_\w+_(aes_hw|bsaes|vpaes)_|^ring_core_\w+_gcm_\w+_clmul$", re.I)
+          name, bad, gated, symbols = "?", {}, set(), 0
+          for line in sys.stdin:
+              m = re.match(r"^[0-9a-f]+ <(.+)>:$", line)
+              if m:
+                  name, symbols = m.group(1), symbols + 1
+                  continue
+              parts = line.split("\t")
+              if len(parts) > 1 and NEWER.match(parts[1].strip()):
+                  if GATED.search(name):
+                      gated.add(name)
+                  else:
+                      bad.setdefault(name, []).append(parts[1].strip())
+          print(f"{symbols} functions; {len(gated)} run-time gated ones use newer instructions")
+          for n, found in sorted(bad.items())[:60]:
+              print("NEWER THAN ARMv6:", n, sorted(set(found)))
+          if symbols < 100:
+              sys.exit("no function names to check: the binary was stripped")
+          sys.exit(1 if bad else 0)
+          PY
+          fail=0
+          for b in out/*; do
+            echo "== $b"
+            arm-linux-gnueabihf-objdump -d --no-show-raw-insn "$b" | python3 -I scan.py || fail=1
+          done
+          [ "$fail" = 0 ]
+          arm-linux-gnueabihf-strip out/*
+      - name: Run them on an emulated Pi Zero processor (ARM1176)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-user-static
+          chmod +x out/*
+          for b in out/*; do echo "== $b"; readelf -A "$b" | grep -E 'Tag_CPU_arch|Tag_FP_arch' || true; done
+          run() { qemu-arm-static -cpu arm1176 "$@"; }
+          root=$PWD/out
+          keys=$(run "$root/rustdesk-utils" genkeypair)
+          mkdir -p srv && cd srv
+          sed -n 's/^Public Key: *//p' <<<"$keys" | tr -d '\n' > id_ed25519.pub
+          sed -n 's/^Secret Key: *//p' <<<"$keys" | tr -d '\n' > id_ed25519
+          test -s id_ed25519.pub && test -s id_ed25519
+          run "$root/hbbs" -k _ > hbbs.log 2>&1 & hbbs=$!
+          run "$root/hbbr" -k _ > hbbr.log 2>&1 & hbbr=$!
+          sleep 15
+          kill -0 $hbbs && kill -0 $hbbr || { cat ./*.log; exit 1; }
+          # A client without the key is refused by the ID server (punch-hole request -> LICENSE_MISMATCH).
+          python3 -I - <<'PY'
+          import socket
+          body = b"B\x0b\n\t123456789"
+          with socket.create_connection(("127.0.0.1", 21116), timeout=30) as s:
+              s.sendall(bytes([len(body) << 2]) + body)
+              reply = s.recv(64).hex()
+          print("reply", reply)
+          assert reply.endswith("5a021803")
+          PY
+          timeout 10 bash -c 'exec 3<>/dev/tcp/127.0.0.1/21117' && echo relay-listening
+          kill $hbbs $hbbr
+          cat ./*.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pi-rustdesk-armv6
+          path: out/
+          if-no-files-found: error
+
+  build:
+    needs: pi-rustdesk
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: pi-rustdesk-armv6
+          path: pi-rustdesk/armv6
+      - name: RustDesk server for 64-bit Pis (upstream release, pinned)
+        run: |
+          curl -fsSL --proto '=https' -o /tmp/rustdesk-server.zip https://github.com/rustdesk/rustdesk-server/releases/download/1.1.16/rustdesk-server-linux-arm64v8.zip
+          echo "6a4ae3c5ca257a4278ded72fd17eb2ca4eeb0356a5425e63a3e7fcb0ec6c155c  /tmp/rustdesk-server.zip" | sha256sum -c -
+          mkdir -p pi-rustdesk/arm64
+          unzip -j /tmp/rustdesk-server.zip 'arm64v8/*' -d pi-rustdesk/arm64
       - name: System dependencies
         run: |
           sudo apt-get update
@@ -35,7 +148,7 @@ jobs:
       - name: Build privileged helper
         run: cargo build --release -p victorious-flash-helper -p victorious-flash-bridge
       - name: Build AppImage + .deb
-        run: npx tauri build --bundles appimage,deb
+        run: npx tauri build --bundles appimage,deb --config src-tauri/tauri.pi.conf.json
       - name: Verify bundle files and generate checksums
         working-directory: target/release/bundle
         run: |
@@ -49,6 +162,10 @@ jobs:
           # VictorLinux launches the app as /usr/bin/victorious-flash.
           dpkg-deb -c "${debs[0]}" > deb-files.txt
           grep -E '[ ./]usr/bin/victorious-flash$' deb-files.txt || { cat deb-files.txt; echo "::error::the .deb has no /usr/bin/victorious-flash"; exit 1; }
+          # The RustDesk server programs for Pi cards, 32-bit (built above) and 64-bit (upstream).
+          for f in armv6/hbbs armv6/hbbr armv6/rustdesk-utils arm64/hbbs arm64/hbbr arm64/rustdesk-utils; do
+            grep -q "usr/lib/victorious-flash/pi-rustdesk/$f\$" deb-files.txt || { cat deb-files.txt; echo "::error::the .deb has no pi-rustdesk/$f"; exit 1; }
+          done
           rm deb-files.txt
           sha256sum "${appimages[@]}" "${debs[@]}" > SHA256SUMS
           sha256sum --check SHA256SUMS

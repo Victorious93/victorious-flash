@@ -4,10 +4,10 @@ export interface Distro { id: string; name: string; version: string; description
 export interface UsbDevice { name: string; path: string; size: number; model: string; transport: string; mounted: string[]; media: "usb" | "sd"; }
 export interface DownloadResult { path: string; sha256: string; verified: boolean; gpg: string; }
 export type Mode = "direct" | "usb" | "sd" | "piserver";
-export interface PiServerForm { hostname: string; username: string; timezone: string | null; wifi_ssid: string | null; wifi_password: string | null; wifi_country: string | null; usb_gadget: boolean; wireguard: boolean; wg_port: number; wg_devices: string[]; headscale: boolean; hs_url: string | null; hs_port: number; }
+export interface PiServerForm { hostname: string; username: string; timezone: string | null; wifi_ssid: string | null; wifi_password: string | null; wifi_country: string | null; usb_gadget: boolean; wireguard: boolean; wg_port: number; wg_devices: string[]; headscale: boolean; hs_url: string | null; hs_port: number; rustdesk: boolean; pi_model: "modern" | "zero"; }
 export interface Prepared { boot_files: string; folder: string; wg_devices: string[]; }
-export interface Finished { folder: string; configs: string[]; }
-export interface SavedPi { hostname: string; username: string; wireguard: boolean; headscale_url: string | null; }
+export interface Finished { folder: string; configs: string[]; rustdesk: { key: string; addresses: string[] } | null; }
+export interface SavedPi { hostname: string; username: string; wireguard: boolean; headscale_url: string | null; rustdesk: boolean; }
 export interface PiUsbLink { ifname: string; serial: string | null; up: boolean; shared: boolean; addresses: string[]; }
 export const DIRECT_IDS = ["ubuntu", "mint"]; // mirrors flash_core::direct::loopback_recipe
 export interface Progress { phase: string; done: number; total: number; }
@@ -17,7 +17,7 @@ export const api = {
   download: (id: string) => invoke<DownloadResult>("download_iso", { id }),
   flash: (iso: string, device: string, typedConfirmation: string, sha256: string, bootFiles: string | null = null) =>
     invoke<string>("flash", { iso, device, typedConfirmation, sha256, bootFiles }),
-  startupOptions: () => invoke<{ pi_server: boolean; device: string | null; finish: boolean }>("startup_options"),
+  startupOptions: () => invoke<{ pi_server: boolean; device: string | null; finish: boolean; rustdesk: boolean; pi_zero: boolean }>("startup_options"),
   preparePiServer: (form: PiServerForm) => invoke<Prepared>("prepare_pi_server", { form }),
   finishPiServer: (hostname: string, endpoint: string) => invoke<Finished>("finish_pi_server", { hostname, endpoint }),
   listPiServers: () => invoke<SavedPi[]>("list_pi_servers"),

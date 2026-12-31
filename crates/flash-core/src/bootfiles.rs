@@ -9,7 +9,8 @@ use sha2::{Digest, Sha256};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 
 /// File names (on the boot partition) the helper may write. `victorious/` holds the setup payload.
-pub const ALLOWED: &[&str] = &["user-data", "network-config", "meta-data", "victorious/headscale.deb"];
+pub const ALLOWED: &[&str] = &["user-data", "network-config", "meta-data", "victorious/headscale.deb",
+    "victorious/rustdesk-hbbs.bin", "victorious/rustdesk-hbbr.bin", "victorious/rustdesk-rustdesk-utils.bin"];
 /// Largest single file we write (the Headscale package is the big one).
 pub const MAX_FILE: u64 = 200 << 20;
 
