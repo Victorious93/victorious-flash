@@ -41,8 +41,9 @@ jobs:
           import re, sys
           # ldrex[bhd]/strex[bhd] are not listed: they are ARMv6K, which the ARM1176 has.
           NEWER = re.compile(r"^(movw|movt|ubfx|sbfx|udiv|sdiv|dmb|dsb|isb|bfi|bfc|mls|rbit)(\.w)?$|^(vld[1-4]|vst[1-4])\.")
-          # "._xxx" are the local labels inside ring's x25519 NEON assembly, which ring calls only when NEON is detected.
-          GATED = re.compile(r"neon|v7|v8|^\._", re.I)
+          # ring (0.17) picks these at run time from the chip's feature flags (getauxval), and an ARM1176 reports none:
+          # "._xxx" x25519 NEON labels, the bsaes/vpaes NEON AES, the ARMv8 AES and the carry-less multiply code.
+          GATED = re.compile(r"neon|v7|v8|^\._|^_(bsaes|vpaes)_|^ring_core_\w+_(aes_hw|bsaes|vpaes)_|^ring_core_\w+_gcm_\w+_clmul$", re.I)
           name, bad, gated, symbols = "?", {}, set(), 0
           for line in sys.stdin:
               m = re.match(r"^[0-9a-f]+ <(.+)>:$", line)
