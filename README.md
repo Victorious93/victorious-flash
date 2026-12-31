@@ -105,7 +105,9 @@ packaging             polkit policy for the helper
 - [ ] Bundle the helper in the AppImage
 - [ ] Download resume, mirror selection, catalog auto-update
 
-## Pi server cards (WireGuard VPN and Headscale)
+## Pi server cards (WireGuard VPN, Headscale and RustDesk server)
+
+**Private RustDesk server, including on a Pi Zero.** Tick **RustDesk server** to have the Pi run your own remote-desktop server (rustdesk-server 1.1.16). Pick **Pi Zero, Zero W or Pi 1** to write the 32-bit image; the official 32-bit server needs ARMv7, so CI builds it from the unmodified upstream source for ARMv6 and runs it on an emulated ARM1176 before bundling it. The server key is made on the Pi and both servers require it; only private network addresses can reach them (its own nftables table plus `IPAddressDeny`), so do not forward router ports to it; use the WireGuard option to reach it from outside. A Pi Zero without W has no network of its own: it needs a USB Ethernet or Wi-Fi adapter on an OTG cable. After first boot, **Get the RustDesk address and key** on the Finish step. `victorious-flash --pi-server --rustdesk --pi-zero` opens straight here. rustdesk-server is AGPL-3.0; its source is at github.com/rustdesk/rustdesk-server (tag 1.1.16). [Certain] the setup script is tested against a fake root. [Guessing] not yet run on a real Pi Zero; whether your USB adapter works with Raspberry Pi OS is not checked.
 
 Mode **Pi server** makes a Raspberry Pi SD card that sets itself up as a **WireGuard VPN server**, a **Headscale** server (your own Tailscale control server), or both, on its first boot. [Certain] built and tested in CI as described below. [Guessing] not yet run on a real Pi.
 

@@ -1,0 +1,16 @@
+{
+  "bundle": {
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/lib/victorious-flash/pi-rustdesk": "../pi-rustdesk"
+        }
+      },
+      "appimage": {
+        "files": {
+          "/usr/lib/victorious-flash/pi-rustdesk": "../pi-rustdesk"
+        }
+      }
+    }
+  }
+}

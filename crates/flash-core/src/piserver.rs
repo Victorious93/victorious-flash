@@ -1,5 +1,5 @@
 //! Pi server cards: setup files that turn a fresh Raspberry Pi OS (Trixie) card into a WireGuard VPN
-//! server, a Headscale server, or both, on its first boot.
+//! server, a Headscale server, a private RustDesk server, or several of these, on its first boot.
 //!
 //! Raspberry Pi OS Trixie reads cloud-init files (`user-data`, `network-config`, `meta-data`) from
 //! its FAT boot partition on first boot. This module renders those files from a validated
@@ -30,6 +30,11 @@ pub const HEADSCALE_VERSION: &str = "0.29.6";
 pub fn headscale_deb_name() -> String { format!("headscale_{HEADSCALE_VERSION}_linux_arm64.deb") }
 pub fn headscale_release_base() -> String { format!("https://github.com/juanfont/headscale/releases/download/v{HEADSCALE_VERSION}") }
 
+/// The three programs of rustdesk-server (hbbs, hbbr, rustdesk-utils) as they are named on the card.
+/// Each is checked against its SHA-256 on the Pi. See `.github/workflows/build.yml` for where they come from.
+pub const RUSTDESK_PROGRAMS: [&str; 3] = ["hbbs", "hbbr", "rustdesk-utils"];
+pub fn rustdesk_card_name(program: &str) -> String { format!("victorious/rustdesk-{program}.bin") }
+
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum PiServerError {
     #[error("{0}")]
@@ -58,6 +63,14 @@ pub struct Headscale {
     pub deb_sha256: String,
 }
 
+/// A private RustDesk server: the SHA-256 of each program that goes on the card.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RustDesk {
+    pub hbbs_sha256: String,
+    pub hbbr_sha256: String,
+    pub utils_sha256: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PiServerRequest {
     pub hostname: String,
@@ -78,6 +91,8 @@ pub struct PiServerRequest {
     pub wireguard: Option<WireGuard>,
     #[serde(default)]
     pub headscale: Option<Headscale>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rustdesk: Option<RustDesk>,
 }
 
 /// The files that go on the boot partition, plus the client addresses handed out.
@@ -159,7 +174,13 @@ pub fn validate(r: &PiServerRequest) -> Result<(), PiServerError> {
         if w.password.len() < 8 || w.password.len() > 63 || !w.password.chars().all(|c| (' '..='~').contains(&c)) { return Err(bad("The Wi-Fi password must be 8 to 63 plain characters.")) }
         if !country_ok(&w.country) { return Err(bad("The Wi-Fi country must be a two-letter code such as US.")) }
     }
-    if r.wireguard.is_none() && r.headscale.is_none() { return Err(bad("Pick WireGuard, Headscale or both.")) }
+    if r.wireguard.is_none() && r.headscale.is_none() && r.rustdesk.is_none() { return Err(bad("Pick at least one: WireGuard, Headscale or RustDesk server.")) }
+    if let Some(rd) = &r.rustdesk {
+        if [&rd.hbbs_sha256, &rd.hbbr_sha256, &rd.utils_sha256].iter().any(|h| h.len() != 64 || !h.chars().all(|c| c.is_ascii_hexdigit())) {
+            return Err(bad("A RustDesk server checksum is missing."))
+        }
+        if r.headscale.as_ref().map_or(false, |h| (21115..=21119).contains(&h.port)) { return Err(bad("Ports 21115 to 21119 belong to the RustDesk server.")) }
+    }
     if let Some(wg) = &r.wireguard {
         if wg.port == 0 { return Err(bad("WireGuard needs a port, usually 51820.")) }
         if wg.clients.is_empty() || wg.clients.len() > MAX_WG_CLIENTS { return Err(bad(format!("WireGuard needs 1 to {MAX_WG_CLIENTS} devices."))) }
@@ -197,6 +218,12 @@ fn setup_env(r: &PiServerRequest, addrs: &[(String, String)]) -> String {
         e += &env_line("VF_HS_SERVER_URL", &hs.server_url);
         e += &env_line("VF_HS_PORT", &hs.port.to_string());
         e += &env_line("VF_HS_DEB_SHA256", &hs.deb_sha256.to_lowercase());
+    }
+    if let Some(rd) = &r.rustdesk {
+        e += &env_line("VF_RUSTDESK", "1");
+        e += &env_line("VF_RD_HBBS_SHA256", &rd.hbbs_sha256.to_lowercase());
+        e += &env_line("VF_RD_HBBR_SHA256", &rd.hbbr_sha256.to_lowercase());
+        e += &env_line("VF_RD_UTILS_SHA256", &rd.utils_sha256.to_lowercase());
     }
     e
 }
@@ -273,10 +300,22 @@ pub fn known_hosts_line(hostname: &str, host_key_public: &str) -> String {
     format!("{hostname}.local {}\n", key.join(" "))
 }
 
+/// Reads `cat id_ed25519.pub; echo; hostname -I` from a Pi running the RustDesk server: the public key and the
+/// Pi's home-network addresses (public and loopback addresses are dropped).
+pub fn parse_rustdesk_info(out: &str) -> Option<(String, Vec<String>)> {
+    let mut lines = out.lines().map(str::trim).filter(|l| !l.is_empty());
+    let key = lines.next()?.to_string();
+    if !valid_wg_key(&key) { return None } // same shape: 32 bytes in base64
+    let addresses = lines.next().unwrap_or_default().split_whitespace()
+        .filter(|a| a.parse::<std::net::Ipv4Addr>().map_or(false, |ip| ip.is_private() || (ip.octets()[0] == 100 && (ip.octets()[1] & 0xc0) == 64)))
+        .map(String::from).collect();
+    Some((key, addresses))
+}
+
 /// Shape of the request the UI sends, before keys exist.
 pub fn example_json() -> serde_json::Value {
     json!({"hostname": "pi-vpn", "username": "victor", "wifi": null, "usb_gadget": true,
-           "wireguard": {"port": 51820, "clients": ["phone", "laptop"]}, "headscale": null})
+           "wireguard": {"port": 51820, "clients": ["phone", "laptop"]}, "headscale": null, "rustdesk": null})
 }
 
 #[cfg(test)]
@@ -295,6 +334,7 @@ mod tests {
             usb_gadget: true,
             wireguard: Some(WireGuard { port: 51820, clients: vec![WgClient { name: "phone".into(), public_key: c1 }, WgClient { name: "laptop".into(), public_key: c2 }] }),
             headscale: Some(Headscale { server_url: "https://hs.example.com".into(), port: 8080, deb_sha256: "a".repeat(64) }),
+            rustdesk: None,
         }
     }
 
@@ -353,6 +393,25 @@ mod tests {
             assert!(render(&r, "0123456789abcdef").is_err(), "case {i} was accepted");
         }
         assert!(render(&req(), "short").is_err());
+    }
+
+    #[test]
+    fn rustdesk_only_server_is_valid_and_checks_its_hashes() {
+        let mut r = req(); r.wireguard = None; r.headscale = None;
+        r.rustdesk = Some(RustDesk { hbbs_sha256: "B".repeat(64), hbbr_sha256: "c".repeat(64), utils_sha256: "d".repeat(64) });
+        let f = render(&r, "0123456789abcdef").unwrap();
+        assert!(f.user_data.contains("VF_RUSTDESK='1'"));
+        assert!(f.user_data.contains(&format!("VF_RD_HBBS_SHA256='{}'", "b".repeat(64))));
+        r.rustdesk.as_mut().unwrap().hbbr_sha256 = "nope".into();
+        assert!(render(&r, "0123456789abcdef").is_err());
+    }
+
+    #[test]
+    fn rustdesk_info_keeps_only_private_addresses() {
+        let key = wg_keypair([7u8; 32]).1;
+        let got = parse_rustdesk_info(&format!("{key}\n192.168.1.20 100.70.0.3 203.0.113.9 fd00::1 \n")).unwrap();
+        assert_eq!(got, (key.clone(), vec!["192.168.1.20".to_string(), "100.70.0.3".to_string()]));
+        assert!(parse_rustdesk_info("Permission denied\n").is_none() && parse_rustdesk_info("").is_none());
     }
 
     #[test]

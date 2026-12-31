@@ -79,6 +79,51 @@ class SetupSh(unittest.TestCase):
         self.assertIn("systemctl enable --now ssh", calls)
         self.check_wiped(root)
 
+    def rustdesk_root(self, tamper=False):
+        """A fake card that asks for only the RustDesk server, with a stub key tool."""
+        root = tempfile.mkdtemp()
+        for d in ("etc/victorious-pi", "var/log", "boot/firmware/victorious", "stubs"):
+            os.makedirs(f"{root}/{d}")
+        files = {"hbbs": b"#!/bin/sh\n", "hbbr": b"#!/bin/sh\n",
+                 "rustdesk-utils": b"#!/bin/sh\necho 'Public Key:  cHVibGljLWtleQ=='\necho 'Secret Key:  c2VjcmV0LWtleQ=='\n"}
+        env = "VF_WIREGUARD='0'\nVF_HEADSCALE='0'\nVF_RUSTDESK='1'\n"
+        for name, body in files.items():
+            var = "VF_RD_%s_SHA256" % ("UTILS" if name == "rustdesk-utils" else name.upper())
+            env += f"{var}='{hashlib.sha256(body).hexdigest()}'\n"
+            open(f"{root}/boot/firmware/victorious/rustdesk-{name}.bin", "wb").write(body + (b"x" if tamper else b""))
+        open(f"{root}/etc/victorious-pi/setup.env", "w").write(env)
+        for name, body in STUBS.items():
+            p = f"{root}/stubs/{name}"; open(p, "w").write("#!/bin/bash\n" + body); os.chmod(p, 0o755)
+        open(f"{root}/apt_ok", "w").write("1")
+        e = dict(os.environ, VF_ROOT=root, VF_APT_TRIES="2", PATH=f"{root}/stubs:{os.environ['PATH']}")
+        return root, subprocess.run(["bash", SETUP], env=e, capture_output=True, text=True)
+
+    def test_rustdesk_server(self):
+        root, r = self.rustdesk_root()
+        self.assertEqual(r.returncode, 0, open(f"{root}/var/log/victorious-pi-setup.log").read())
+        data = f"{root}/var/lib/victorious-rustdesk"
+        self.assertEqual(stat.S_IMODE(os.stat(f"{data}/id_ed25519").st_mode), 0o600)
+        self.assertEqual(open(f"{root}/boot/firmware/victorious-rustdesk-key.pub").read(), "cHVibGljLWtleQ==")
+        result = open(f"{root}/boot/firmware/victorious-setup-result.txt").read()
+        self.assertIn("OK: RustDesk server, key cHVibGljLWtleQ==", result)
+        self.assertNotIn("c2VjcmV0", result)
+        for unit in ("hbbs", "hbbr"):
+            text = open(f"{root}/etc/systemd/system/victorious-rustdesk-{unit}.service").read()
+            self.assertIn(f"ExecStart=/usr/local/lib/victorious-rustdesk/{unit} -k _\n", text)
+            self.assertIn("IPAddressDeny=any\n", text)
+            self.assertIn("WorkingDirectory=%S/victorious-rustdesk-" + unit, text)
+            self.assertIn("Requires=victorious-rustdesk-firewall.service", text)
+        self.assertIn("drop", open(f"{root}/etc/victorious-rustdesk/firewall.nft").read())
+        calls = open(f"{root}/calls").read()
+        self.assertIn("systemctl enable --now victorious-rustdesk-hbbs.service victorious-rustdesk-hbbr.service", calls)
+        self.assertEqual([f for f in os.listdir(f"{root}/boot/firmware/victorious") if f.startswith("rustdesk-")], [])
+
+    def test_tampered_rustdesk_binary_is_refused(self):
+        root, r = self.rustdesk_root(tamper=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("FAILED: RustDesk server", open(f"{root}/boot/firmware/victorious-setup-result.txt").read())
+        self.assertFalse(os.path.exists(f"{root}/etc/systemd/system/victorious-rustdesk-hbbs.service"))
+
     def test_bad_headscale_package_is_refused_and_reported(self):
         root, r = self.run_setup(deb_ok=False)
         self.assertNotEqual(r.returncode, 0)

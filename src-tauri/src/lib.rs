@@ -129,11 +129,12 @@ async fn flash(app: AppHandle, iso: String, device: String, typed_confirmation: 
 }
 
 #[derive(Serialize, Default, PartialEq, Debug)]
-struct StartupOptions { pi_server: bool, device: Option<String>, finish: bool }
+struct StartupOptions { pi_server: bool, device: Option<String>, finish: bool, rustdesk: bool, pi_zero: bool }
 
 /// `victorious-flash --pi-server [--device /dev/sdX]`: open straight in Pi server mode (VictorLinux's
 /// "Set up a Pi server" button and its SD-card prompt use this). `--device` only preselects a card;
 /// it must still be an eligible removable disk, and the typed device name is still required.
+/// `--rustdesk` preselects the RustDesk server and `--pi-zero` the Pi Zero (VictorLinux's RustDesk server button).
 /// `--pi-server --finish` opens on finishing a Pi this PC already made a card for (for a Pi plugged in by USB cable).
 fn parse_startup(args: &[String]) -> StartupOptions {
     let mut o = StartupOptions::default();
@@ -142,6 +143,8 @@ fn parse_startup(args: &[String]) -> StartupOptions {
         match a.as_str() {
             "--pi-server" => o.pi_server = true,
             "--finish" => o.finish = true,
+            "--rustdesk" => o.rustdesk = true,
+            "--pi-zero" => o.pi_zero = true,
             "--device" => o.device = it.next().filter(|d| devices::is_safe_device_path(d)).cloned(),
             _ => {}
         }
@@ -159,8 +162,10 @@ mod tests {
     #[test]
     fn startup_flags() {
         assert_eq!(parse_startup(&s(&[])), StartupOptions::default());
-        assert_eq!(parse_startup(&s(&["--pi-server", "--device", "/dev/sdb"])), StartupOptions { pi_server: true, device: Some("/dev/sdb".into()), finish: false });
+        assert_eq!(parse_startup(&s(&["--pi-server", "--device", "/dev/sdb"])), StartupOptions { pi_server: true, device: Some("/dev/sdb".into()), ..Default::default() });
         assert!(parse_startup(&s(&["--pi-server", "--finish"])).finish);
+        let z = parse_startup(&s(&["--pi-server", "--rustdesk", "--pi-zero"]));
+        assert!(z.pi_server && z.rustdesk && z.pi_zero);
         // Anything that is not a plain /dev/<name> is dropped.
         assert_eq!(parse_startup(&s(&["--pi-server", "--device", "/dev/../etc/x"])).device, None);
         assert_eq!(parse_startup(&s(&["--device"])).device, None);
