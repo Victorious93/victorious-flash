@@ -39,8 +39,10 @@ jobs:
           sudo apt-get install -y -qq binutils-arm-linux-gnueabihf
           cat > scan.py <<'PY'
           import re, sys
-          NEWER = re.compile(r"^(movw|movt|ubfx|sbfx|udiv|sdiv|dmb|dsb|isb|bfi|bfc|mls|rbit|ldrexd|strexd|ldrexb|ldrexh)(\.w)?$|^(vld[1-4]|vst[1-4])\.")
-          GATED = re.compile(r"neon|v7|v8|NEON", re.I)
+          # ldrex[bhd]/strex[bhd] are not listed: they are ARMv6K, which the ARM1176 has.
+          NEWER = re.compile(r"^(movw|movt|ubfx|sbfx|udiv|sdiv|dmb|dsb|isb|bfi|bfc|mls|rbit)(\.w)?$|^(vld[1-4]|vst[1-4])\.")
+          # "._xxx" are the local labels inside ring's x25519 NEON assembly, which ring calls only when NEON is detected.
+          GATED = re.compile(r"neon|v7|v8|^\._", re.I)
           name, bad, gated, symbols = "?", {}, set(), 0
           for line in sys.stdin:
               m = re.match(r"^[0-9a-f]+ <(.+)>:$", line)
