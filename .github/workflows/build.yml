@@ -18,16 +18,55 @@ jobs:
         id: cache
         with:
           path: out
-          key: pi-rustdesk-armv6-73523b31-1
+          key: pi-rustdesk-armv6-73523b31-2
       - uses: dtolnay/rust-toolchain@1.90
         if: steps.cache.outputs.cache-hit != 'true'
       - name: Build static ARMv6 binaries
         if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          CARGO_PROFILE_RELEASE_STRIP: "false"   # keep names for the instruction check below, strip afterwards
         run: |
           cargo install cross --version 0.2.5 --locked
           cross build --release --locked --target arm-unknown-linux-musleabihf
           mkdir -p out
           for b in hbbs hbbr rustdesk-utils; do cp "target/arm-unknown-linux-musleabihf/release/$b" out/; done
+      # Emulation only proves the paths it runs. This reads every instruction: nothing newer than ARMv6 may appear
+      # outside functions that are only picked when the processor reports support for them (NEON / ARMv7 / ARMv8).
+      - name: No ARMv7 instructions on any path a Pi Zero can take
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq binutils-arm-linux-gnueabihf
+          cat > scan.py <<'PY'
+          import re, sys
+          NEWER = re.compile(r"^(movw|movt|ubfx|sbfx|udiv|sdiv|dmb|dsb|isb|bfi|bfc|mls|rbit|ldrexd|strexd|ldrexb|ldrexh)(\.w)?$|^(vld[1-4]|vst[1-4])\.")
+          GATED = re.compile(r"neon|v7|v8|NEON", re.I)
+          name, bad, gated, symbols = "?", {}, set(), 0
+          for line in sys.stdin:
+              m = re.match(r"^[0-9a-f]+ <(.+)>:$", line)
+              if m:
+                  name, symbols = m.group(1), symbols + 1
+                  continue
+              parts = line.split("\t")
+              if len(parts) > 1 and NEWER.match(parts[1].strip()):
+                  if GATED.search(name):
+                      gated.add(name)
+                  else:
+                      bad.setdefault(name, []).append(parts[1].strip())
+          print(f"{symbols} functions; {len(gated)} run-time gated ones use newer instructions")
+          for n, found in sorted(bad.items())[:60]:
+              print("NEWER THAN ARMv6:", n, sorted(set(found)))
+          if symbols < 100:
+              sys.exit("no function names to check: the binary was stripped")
+          sys.exit(1 if bad else 0)
+          PY
+          fail=0
+          for b in out/*; do
+            echo "== $b"
+            arm-linux-gnueabihf-objdump -d --no-show-raw-insn "$b" | python3 -I scan.py || fail=1
+          done
+          [ "$fail" = 0 ]
+          arm-linux-gnueabihf-strip out/*
       - name: Run them on an emulated Pi Zero processor (ARM1176)
         run: |
           sudo apt-get update -qq
